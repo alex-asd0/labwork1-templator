@@ -45,3 +45,6 @@
 
 # build stuff
 *build*
+
+# IDE trash
+/.vscode
