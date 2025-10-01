@@ -13,7 +13,7 @@ enum class ExitCode {
 };
 
 // sizes of smth
-const size_t kBufferSize = 5;
+const size_t kBufferSize = 512;
 const size_t kMaxLineLength = 100 + 1;
 const size_t kMaxFilePathLength = 260 + 1;
 const size_t kMaxKeyValueNumber = 1024 * 2;
@@ -85,7 +85,7 @@ ExitCode ParseArguments(int argc, char** argv,
 // try to open files
 ExitCode OpenFiles(
     std::ifstream& template_file, 
-    std::ifstream& data_file, std::ifstream& output_file,
+    std::ifstream& data_file, std::ofstream& output_file,
     const char* template_path, const char* data_path, const char* output_path
     ) {
     template_file.open(template_path);
@@ -175,8 +175,22 @@ ExitCode ProcessData(std::ifstream& data_file, int& key_value_number,
     return ExitCode::kSuccess;
 }
 
+
+void OutputTemplate(std::ofstream& out, const char character) {
+    if (out.is_open()) {
+        out << character;
+        return;
+    }
+    std::cout << character;
+}
+
+void OutputCharacters(std::ofstream& out, const char* line) {
+    for (int i = 0; line[i] != '\0'; ++i) {
+        OutputTemplate(out, line[i]);
+    }
+}
 // find key from key_value massive and print it
-ExitCode FindKey(char* key, int key_value_num,
+ExitCode FindKey(std::ofstream& out, char* key, int key_value_num,
     const char (&key_value)[kMaxKeyValueNumber][kMaxLineLength]) {
     if (std::strlen(key) == 0) {
         std::cerr << "empty key\n";
@@ -186,7 +200,7 @@ ExitCode FindKey(char* key, int key_value_num,
     bool key_found = false;
     for (int j = key_value_num * 2 - 2; j >= 0; j -= 2) {
         if (std::strcmp(key_value[j], key) == 0) {
-            std::cout << key_value[j + 1];
+            OutputCharacters(out, key_value[j + 1]);
             key_found = true;
         }
     }
@@ -231,7 +245,9 @@ struct CloseScopeTemplateData {
 //         return ExitCode::kTemplateSyntaxError;
 //     }
 // }
-ExitCode ReadKeyTemplate(std::ifstream& file, const int key_value_num,
+
+
+ExitCode ReadKeyTemplate(std::ifstream& file, std::ofstream& out, const int key_value_num,
     const char (&key_value)[kMaxKeyValueNumber][kMaxLineLength]) {
 
     bool reading_scopes = false;
@@ -242,11 +258,8 @@ ExitCode ReadKeyTemplate(std::ifstream& file, const int key_value_num,
     int key_ind = 0;
     key[0] = '\0';
     char buffer[kBufferSize];
-    char two_last_buffer_symbols[3] = "";
+    char two_last_buffer_symbols[3] = {'\0', '\0', '\0'};
     while (int scanned = file.readsome(buffer, kBufferSize)) {
-        // std::cout << std::endl;
-        // std::cout << buffer << "| " << scanned  << std::endl;
-        // std::cout << std::endl;
         for (int i = 0; i < scanned; ++i) {
             if (buffer[i] == '}' && reading_scopes) {
                 if (!closing_scopes) {
@@ -258,7 +271,7 @@ ExitCode ReadKeyTemplate(std::ifstream& file, const int key_value_num,
                 // ready key
             
                 // find key and print it
-                ExitCode find_key_error = FindKey(key, key_value_num, key_value);
+                ExitCode find_key_error = FindKey(out, key, key_value_num, key_value);
                 if (find_key_error != ExitCode::kSuccess) {
                     return find_key_error;
                 }
@@ -270,29 +283,6 @@ ExitCode ReadKeyTemplate(std::ifstream& file, const int key_value_num,
             if (closing_scopes) {
                 std::cerr << "} isn't closing variable";
                 return ExitCode::kTemplateSyntaxError;
-            }
-
-            if (reading_scopes) {
-                if (buffer[i] == ' ') {
-                    if (reading_key) {
-                        reading_key = false;
-                    }
-                    continue;
-                }
-                // stopped reading but get symbol
-                if (!reading_key && key_ind) {
-                    std::cerr << "syntax";
-                    return ExitCode::kTemplateSyntaxError;
-                }
-                reading_key = true;
-                if (!IsSymbolAllowed(buffer[i])) {
-                    std::cerr << "bad symbol";
-                    return ExitCode::kNonExestingKeyInTemplate;
-                }
-                
-                key[key_ind] = buffer[i];
-                key_ind++;
-                key[key_ind] = '\0';
             }
 
             // last 2 {{
@@ -308,18 +298,19 @@ ExitCode ReadKeyTemplate(std::ifstream& file, const int key_value_num,
                 _{{_
             */
 
-            // we find second {
-            // if (buffer[i] == '{' 
-            //     && buffer[i + 1] != '{'
-            //     && (i > 0 && buffer[i - 1] == '{' 
-            //         || two_last_buffer_symbols[1] == '{')
-            //     || buffer[i] != '{' && two_last_buffer_symbols == "{{") {
-
             // find first {
             // if we catch { it's not buffer's end because we catch it above
             // if w catch { in i + 1 it's not end too
             
-            if (i == 0 && buffer[i] != '{' && std::strcmp(two_last_buffer_symbols, "{{") == 0) {
+            if (i == 0 && buffer[i] == '{' && two_last_buffer_symbols[1] == '{' && buffer[i + 1] != '{') {
+                reading_scopes = true;
+                if (two_last_buffer_symbols[0] == '{') {
+                    OutputCharacters(out, two_last_buffer_symbols);
+                }
+                two_last_buffer_symbols[0] = '\0';
+                two_last_buffer_symbols[1] = '\0';
+            }
+            else if (i == 0 && buffer[i] != '{' && std::strcmp(two_last_buffer_symbols, "{{") == 0) {
                 if (reading_scopes) {
                     std::cerr << "syntax";
                     return ExitCode::kTemplateSyntaxError;
@@ -329,13 +320,13 @@ ExitCode ReadKeyTemplate(std::ifstream& file, const int key_value_num,
                 two_last_buffer_symbols[1] = '\0';
                 // !!! maybe error 
             } else if (i == 0 && !reading_scopes) {
-                if (two_last_buffer_symbols == "{{") {
-                std::cout << two_last_buffer_symbols[1];
+                if (std::strcmp(two_last_buffer_symbols, "{{") == 0) {
+                OutputCharacters(out, two_last_buffer_symbols);
                 two_last_buffer_symbols[0] = '\0';
                 two_last_buffer_symbols[1] = '\0';
                 }
-                else if (two_last_buffer_symbols[0] == '{') {
-                    std::cout << two_last_buffer_symbols[0];
+                else if (two_last_buffer_symbols[1] == '{') {
+                    OutputTemplate(out, two_last_buffer_symbols[1]);
                     two_last_buffer_symbols[0] = '\0';
                     two_last_buffer_symbols[1] = '\0';
                 }
@@ -347,12 +338,36 @@ ExitCode ReadKeyTemplate(std::ifstream& file, const int key_value_num,
                     return ExitCode::kTemplateSyntaxError;
                 }
                 reading_scopes = true;
-                i++; // the next is {, so skip it to read key
+                i += 2; // the next is {{, so skip it to read key
             } 
             
+            
+            if (reading_scopes) {
+                if (buffer[i] == ' ') {
+                    if (reading_key) {
+                        reading_key = false;
+                    }
+                    continue;
+                }
+                // stopped reading but get symbol
+                if (!reading_key && key_ind) {
+                    std::cerr << "syntax";
+                    return ExitCode::kTemplateSyntaxError;
+                }
+                reading_key = true;
+                if (!IsSymbolAllowed(buffer[i])) {
+                    std::cerr << "Incorrect symbol " << buffer[i] << " in template, line:" << buffer << "|\n";
+                    return ExitCode::kNonExestingKeyInTemplate;
+                }
+                
+                key[key_ind] = buffer[i];
+                key_ind++;
+                key[key_ind] = '\0';
+            }
+
             // common symbols
             if (!reading_scopes) {
-                std::cout << buffer[i];
+                OutputTemplate(out, buffer[i]);
             }
         }
 
@@ -378,7 +393,8 @@ int main(int argc, char** argv){
         return static_cast<int>(argument_process_code);
     }
 
-	std::ifstream template_file, data_file, output_file;
+	std::ifstream template_file, data_file;
+    std::ofstream output_file;
 
     ExitCode files_open_code = OpenFiles(template_file, data_file, output_file,
         template_path, data_path, output_path);
@@ -393,7 +409,7 @@ int main(int argc, char** argv){
         return static_cast<int>(process_data_code);
     }
 
-    ExitCode process_template_code = ReadKeyTemplate(template_file, 
+    ExitCode process_template_code = ReadKeyTemplate(template_file, output_file, 
         key_value_number, key_value);
     if (process_template_code != ExitCode::kSuccess) {
         return static_cast<int>(process_template_code);
