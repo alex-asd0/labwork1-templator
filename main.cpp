@@ -13,7 +13,7 @@ enum class ExitCode {
 };
 
 // sizes of smth
-const size_t kBufferSize = 5 + 1;
+const size_t kBufferSize = 5;
 const size_t kMaxLineLength = 100 + 1;
 const size_t kMaxFilePathLength = 260 + 1;
 const size_t kMaxKeyValueNumber = 1024 * 2;
@@ -197,6 +197,40 @@ ExitCode FindKey(char* key, int key_value_num,
     return ExitCode::kSuccess;
 }
 
+struct CloseScopeTemplateData {
+    char* buffer;
+    int& i;
+    bool& reading_scopes;
+    bool& closing_scopes;
+    char* key;
+    int& key_ind;
+};
+// ExitCode CloseScopesTemplate(CloseScopeTemplateData data) {
+//     if (data.buffer[data.i] == '}' && data.reading_scopes) {
+//         if (!data.closing_scopes) {
+//             data.closing_scopes = true;
+//             continue;
+//         }
+//         data.closing_scopes = false;
+//         data.reading_scopes = false;
+//         // ready key
+    
+//         // find key and print it
+//         ExitCode find_key_error = FindKey(data.key, key_value_num, key_value);
+//         if (find_key_error != ExitCode::kSuccess) {
+//             return find_key_error;
+//         }
+
+//         key[0] = '\0';  // clear key
+//         key_ind = 0;
+//         continue;
+//     }
+
+//     if (closing_scopes) {
+//         std::cerr << "} isn't closing variable";
+//         return ExitCode::kTemplateSyntaxError;
+//     }
+// }
 ExitCode ReadKeyTemplate(std::ifstream& file, const int key_value_num,
     const char (&key_value)[kMaxKeyValueNumber][kMaxLineLength]) {
 
@@ -208,8 +242,11 @@ ExitCode ReadKeyTemplate(std::ifstream& file, const int key_value_num,
     int key_ind = 0;
     key[0] = '\0';
     char buffer[kBufferSize];
-    char two_last_buffer_symbols[2] = "";
+    char two_last_buffer_symbols[3] = "";
     while (int scanned = file.readsome(buffer, kBufferSize)) {
+        // std::cout << std::endl;
+        // std::cout << buffer << "| " << scanned  << std::endl;
+        // std::cout << std::endl;
         for (int i = 0; i < scanned; ++i) {
             if (buffer[i] == '}' && reading_scopes) {
                 if (!closing_scopes) {
@@ -281,7 +318,8 @@ ExitCode ReadKeyTemplate(std::ifstream& file, const int key_value_num,
             // find first {
             // if we catch { it's not buffer's end because we catch it above
             // if w catch { in i + 1 it's not end too
-            if (i == 0 && buffer[i] != '{' && two_last_buffer_symbols == "{{") {
+            
+            if (i == 0 && buffer[i] != '{' && std::strcmp(two_last_buffer_symbols, "{{") == 0) {
                 if (reading_scopes) {
                     std::cerr << "syntax";
                     return ExitCode::kTemplateSyntaxError;
@@ -289,7 +327,20 @@ ExitCode ReadKeyTemplate(std::ifstream& file, const int key_value_num,
                 reading_scopes = true;
                 two_last_buffer_symbols[0] = '\0';
                 two_last_buffer_symbols[1] = '\0';
+                // !!! maybe error 
+            } else if (i == 0 && !reading_scopes) {
+                if (two_last_buffer_symbols == "{{") {
+                std::cout << two_last_buffer_symbols[1];
+                two_last_buffer_symbols[0] = '\0';
+                two_last_buffer_symbols[1] = '\0';
+                }
+                else if (two_last_buffer_symbols[0] == '{') {
+                    std::cout << two_last_buffer_symbols[0];
+                    two_last_buffer_symbols[0] = '\0';
+                    two_last_buffer_symbols[1] = '\0';
+                }
             }
+
             if (buffer[i] == '{' && buffer[i + 1] == '{' && buffer[i + 2] != '{') {
                 if (reading_scopes) {
                     std::cerr << "syntax";
@@ -297,25 +348,15 @@ ExitCode ReadKeyTemplate(std::ifstream& file, const int key_value_num,
                 }
                 reading_scopes = true;
                 i++; // the next is {, so skip it to read key
-            }
-
-            if (two_last_buffer_symbols == "{{") {
-                std::cout << two_last_buffer_symbols[1];
-                two_last_buffer_symbols[0] = '\0';
-                two_last_buffer_symbols[1] = '\0';
-            }
-            else if (two_last_buffer_symbols[0] == '{') {
-                std::cout << two_last_buffer_symbols[0];
-                two_last_buffer_symbols[0] = '\0';
-                two_last_buffer_symbols[1] = '\0';
-            }
+            } 
             
             // common symbols
             if (!reading_scopes) {
                 std::cout << buffer[i];
             }
         }
-        two_last_buffer_symbols[0] = scanned - 2 >= 0 ? buffer[scanned - 2] : '\0';
+
+        two_last_buffer_symbols[0] = buffer[scanned - 2];
         two_last_buffer_symbols[1] = buffer[scanned - 1];
     }
     if (two_last_buffer_symbols == "{{") {
@@ -324,61 +365,7 @@ ExitCode ReadKeyTemplate(std::ifstream& file, const int key_value_num,
     }
     return ExitCode::kSuccess;
 }
-// 
-ExitCode ProcessTemplate(std::ifstream& file, const int key_value_num,
-    const char (&key_value)[kMaxKeyValueNumber][kMaxLineLength]) {
-    char line[kBufferSize];
-    char scopes_content[kBufferSize];
-    char key[kMaxLineLength];
-    bool reading_scopes = false;
-    while (file.readsome(line, kBufferSize - 1)) {
-        line[kBufferSize - 1] = '\0';
-        for (int i = 0; i < std::strlen(line); ++i) {
-            if (line[i] == '}' && line[i + 1] == '}') {
-                if (!reading_scopes) {
-                    std::cerr << "2 closing }} without opened {{ in template\n";
-                    return ExitCode::kTemplateSyntaxError;
-                }
-                reading_scopes = false;
 
-            }
-            
-            if (line[i] == '{' || reading_scopes) {
-                if (line[++i] != '{' || reading_scopes) {
-                    std::cout << "{" << line[i];
-                    continue;
-                }
-                /// TODO: при открытии скобок добавлять все содержимое в резервный буфер
-                // если скобки закрываются, то обнулять буфер
-                // если строка заканчивается, дальше читаем из буфера + новой строки (длина переменной ограничена 100 символами)
-                i++;
-                for (; i < std::strlen(line) && line[i] == ' '; ++i) {}
-                key[0] = '\0';
-                
-                for (int j = 0; i < std::strlen(line) && line[i] != ' ' && line[i] != '}'; ++i, ++j) {
-                    key[j] = line[i];
-                    key[j + 1] = '\0';  // last symbol is \0
-                }
-
-                ExitCode find_key_code = FindKey(key, key_value_num, key_value);
-                if (find_key_code != ExitCode::kSuccess) {
-                    return find_key_code;
-                }
-                
-                for (; i < std::strlen(line) && line[i] == ' '; ++i) {}
-                
-                if (line[i] != '}' || line[++i] != '}') {
-                    std::cerr << "no closing scope }\n";
-                    return ExitCode::kTemplateSyntaxError;
-                }
-                reading_scopes = false;
-                i++;
-            }
-            std::cout << line[i];
-        }
-    }
-    return ExitCode::kSuccess;
-}
 
 int main(int argc, char** argv){
     char template_path[kMaxFilePathLength];
