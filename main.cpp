@@ -143,6 +143,76 @@ void EquateCharArrays(char* from, size_t from_length, char* to) {
     to[from_length] = '\0';
 }
 
+struct ProcessingData {
+    char* buffer;
+    bool& comment;
+    int& i;
+    SimpleCharVector& key;
+    char& last_buffer_character;
+    int& line_number;
+    bool& looking_for_eq; 
+    bool& reading_key;
+    bool& reading_value;
+    int& scanned;
+    SimpleCharVector& value;
+};
+
+ExitCode ProcessDataComments(ProcessingData& d, bool& to_continue) {
+    if ((d.buffer[d.i] == '#' 
+        || d.i < d.scanned - 1 && d.buffer[d.i] == '/' && d.buffer[d.i + 1] == '/' 
+        || d.i == 0 && d.buffer[d.i] == '/' && d.last_buffer_character == '/')
+        && d.key.length == 0 && d.value.length == 0 && !d.looking_for_eq) {
+            d.comment = true;
+            d.reading_key = false;
+    }
+    
+    if (d.i == 0 && d.last_buffer_character == '/' && d.buffer[d.i] != '/') {
+        // comment didn't start, so error
+        std::cerr << "syntax error in " << d.line_number 
+        << " line: / isn't comment" << std::endl;
+        return ExitCode::kOtherError;
+    }
+
+    if (d.comment) {
+        if (d.buffer[d.i] == '\n') {
+            d.comment = false;
+            d.reading_key = true;
+        }
+        to_continue = 1;
+    }
+    else if (d.i == d.scanned - 1 && d.buffer[d.i] == '/') {
+        // start of new comment
+        to_continue = 1;
+    }
+    return ExitCode::kSuccess;
+}
+
+ExitCode ReadDataKey(ProcessingData& d, bool& to_continue) {
+    if (d.reading_key) {
+        if ((d.buffer[d.i] == ' ' || d.buffer[d.i] == '\n') && d.key.length == 0) {
+            to_continue = 1;
+            return ExitCode::kSuccess;
+        };
+        // spaces before key
+        if (d.buffer[d.i] == ' ' || d.buffer[d.i] == '=') {
+            // after - key end
+            d.reading_key = false;
+            if (d.buffer[d.i] == ' ') d.looking_for_eq = true;
+            if (d.buffer[d.i] == '=') d.reading_value = true;
+            to_continue = 1;
+            return ExitCode::kSuccess;
+        }
+
+        if (!IsSymbolAllowed(d.buffer[d.i])) {
+            std::cerr << "Incorrect symbol " << d.buffer[d.i] 
+            << " in " << d.line_number << " line" << '\n';
+            return ExitCode::kOtherError;
+        }
+        WriteNewToSchVector(d.key, d.buffer[d.i]);
+    }
+    return ExitCode::kSuccess;
+}
+
 ExitCode ReadData(std::ifstream& file, 
     char (&key_value)[kMaxKeyValueNumber][kMaxLineLength],
     int& key_number) {
@@ -158,58 +228,40 @@ ExitCode ReadData(std::ifstream& file,
     SimpleCharVector key, value;
     int line_number = 1;
     char last_buffer_character = '\0';
-    while (int scanned = file.readsome(buffer, kBufferSize)) {
-        for (int i = 0; i < scanned; ++i) {
+    
+    int i = 0, scanned = 0;
+    ProcessingData data = {
+        .buffer = buffer,
+        .comment = comment,
+        .i = i,
+        .key = key,
+        .last_buffer_character = last_buffer_character,
+        .line_number = line_number,
+        .looking_for_eq = looking_for_eq,
+        .reading_key = reading_key,
+        .reading_value = reading_value,
+        .scanned = scanned,
+        .value = value,
+    };
+
+    while (scanned = file.readsome(buffer, kBufferSize)) {
+        for (i = 0; i < scanned; ++i) {
             if (buffer[i] == '\n') {
                 line_number++;
             }
-            if ((buffer[i] == '#' 
-                || i < scanned - 1 && buffer[i] == '/' && buffer[i + 1] == '/' 
-                || i == 0 && buffer[i] == '/' && last_buffer_character == '/')
-            && key.length == 0 && value.length == 0 && !looking_for_eq) {
-                    comment = true;
-                    reading_key = false;
+            bool to_continue = 0;
+            ExitCode cooment_error = ProcessDataComments(data, to_continue);
+            if (cooment_error != ExitCode::kSuccess) {
+                return cooment_error;
             }
+            if (to_continue) continue;
             
-            if (i == 0 && last_buffer_character == '/' && buffer[i] != '/') {
-                // comment didn't start, 
-                std::cerr << "syntax error in " << line_number 
-                << " line: / isn't comment" << std::endl;
-                return ExitCode::kOtherError;
+            ExitCode reading_key_error = ReadDataKey(data, to_continue);
+            if (reading_key_error != ExitCode::kSuccess) {
+                return reading_key_error;
             }
-
-            if (comment) {
-                if (buffer[i] == '\n') {
-                    comment = false;
-                    reading_key = true;
-                }
-                continue;
-            }
+            if (to_continue) continue;
             
-            else if (i == scanned - 1 && buffer[i] == '/') {
-                // start of new comment
-                continue;
-            }
-            
-            else if (reading_key) {
-                if ((buffer[i] == ' ' || buffer[i] == '\n')
-                && key.length == 0) continue;
-                // spaces before key
-                if (buffer[i] == ' ' || buffer[i] == '=') {
-                    // after - key end
-                    reading_key = false;
-                    if (buffer[i] == ' ') looking_for_eq = true;
-                    if (buffer[i] == '=') reading_value = true;
-                     continue;
-                }
-
-                if (!IsSymbolAllowed(buffer[i])) {
-                    std::cerr << "Incorrect symbol " << buffer[i] 
-                    << " in " << line_number << " line" << '\n';
-                    return ExitCode::kOtherError;
-                }
-                WriteNewToSchVector(key, buffer[i]);
-            }
 
             if (looking_for_eq) {
                 if (buffer[i] == '=') {
