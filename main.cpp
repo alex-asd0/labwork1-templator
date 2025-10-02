@@ -144,20 +144,23 @@ void EquateCharArrays(char* from, size_t from_length, char* to) {
 }
 
 struct ProcessingData {
-    char* buffer;
-    bool& comment;
-    int& i;
-    SimpleCharVector& key;
-    char& last_buffer_character;
-    int& line_number;
-    bool& looking_for_eq; 
-    bool& reading_key;
-    bool& reading_value;
-    int& scanned;
-    SimpleCharVector& value;
+    char buffer[kBufferSize];
+    bool comment = false;
+    int i = 0;
+    SimpleCharVector key;
+    int& key_number;
+    char (&key_value)[kMaxKeyValueNumber][kMaxLineLength];
+    char last_buffer_character = '\0';
+    int line_number = 1;
+    bool looking_for_eq = false; 
+    bool reading_key = true;
+    bool reading_value = false;
+    int scanned = 0;
+    SimpleCharVector value;
 };
 
 ExitCode ProcessDataComments(ProcessingData& d, bool& to_continue) {
+    to_continue = 0;
     if ((d.buffer[d.i] == '#' 
         || d.i < d.scanned - 1 && d.buffer[d.i] == '/' && d.buffer[d.i + 1] == '/' 
         || d.i == 0 && d.buffer[d.i] == '/' && d.last_buffer_character == '/')
@@ -188,6 +191,7 @@ ExitCode ProcessDataComments(ProcessingData& d, bool& to_continue) {
 }
 
 ExitCode ReadDataKey(ProcessingData& d, bool& to_continue) {
+    to_continue = 0;
     if (d.reading_key) {
         if ((d.buffer[d.i] == ' ' || d.buffer[d.i] == '\n') && d.key.length == 0) {
             to_continue = 1;
@@ -213,41 +217,85 @@ ExitCode ReadDataKey(ProcessingData& d, bool& to_continue) {
     return ExitCode::kSuccess;
 }
 
+ExitCode LookForEqualence(ProcessingData& d, bool& to_continue) {
+    to_continue = 0;
+    if (d.looking_for_eq) {
+        if (d.buffer[d.i] == '=') {
+            d.looking_for_eq = false;
+            d.reading_value = true;
+
+            to_continue = true;
+            return ExitCode::kSuccess;
+        }
+        if (d.buffer[d.i] != ' ') {
+            std::cerr << "syntax error in data file: character " << d.buffer[d.i] << " between key and =" 
+            << " in " << d.line_number << " line" << '\n';
+            return ExitCode::kOtherError;
+        }
+    }
+    return ExitCode::kSuccess;
+}
+
+ExitCode ReadDataValue(ProcessingData& d, bool& to_continue) {
+    if (d.reading_value) {
+        if (d.buffer[d.i] == ' ' && d.value.length == 0) {
+            to_continue = 1;
+            return ExitCode::kSuccess;
+        }
+        if (d.buffer[d.i] == ' ' && d.value.length || d.buffer[d.i] == '\n'
+        || d.i == d.scanned - 1 && d.scanned < kBufferSize) {
+            d.reading_value = false;
+            if (d.buffer[d.i] == '\n') d.reading_key = true;
+            if (d.buffer[d.i] != ' ' && d.buffer[d.i] != '\n') {
+                if (!IsSymbolAllowed(d.buffer[d.i])) {
+                    std::cerr << "Incorrect symbol " << d.buffer[d.i] 
+                    << " in line " << d.line_number << '\n';
+                    return ExitCode::kOtherError;
+                }
+                WriteNewToSchVector(d.value, d.buffer[d.i]);
+            }
+            d.key_number++;
+
+            EquateCharArrays(d.key.line, d.key.length, d.key_value[d.key_number * 2]);
+            EquateCharArrays(d.value.line, d.value.length, d.key_value[d.key_number * 2 + 1]);
+
+            ClearSchVector(d.key);
+            ClearSchVector(d.value);
+
+            to_continue = 1;
+            return ExitCode::kSuccess;
+        }
+        if (!IsSymbolAllowed(d.buffer[d.i])) {
+            std::cerr << "Incorrect symbol " << d.buffer[d.i] 
+            << " in " << d.line_number << " line" << std::endl;
+            return ExitCode::kOtherError;
+        }
+        WriteNewToSchVector(d.value, d.buffer[d.i]);
+    }
+    return ExitCode::kSuccess;
+}
+
+ProcessingData InitializeDataStructure(
+    char (&key_value)[kMaxKeyValueNumber][kMaxLineLength],
+    int& key_number
+) {
+    return {
+        .key_number = key_number,
+        .key_value = key_value,
+    };
+}
+
 ExitCode ReadData(std::ifstream& file, 
     char (&key_value)[kMaxKeyValueNumber][kMaxLineLength],
     int& key_number) {
     key_number = -1;
 
-    char buffer[kBufferSize];
+    ProcessingData data = InitializeDataStructure(key_value, key_number);
 
-    bool reading_key = true;
-    bool looking_for_eq = false;
-    bool reading_value = false;
-    bool comment = false;
-
-    SimpleCharVector key, value;
-    int line_number = 1;
-    char last_buffer_character = '\0';
-    
-    int i = 0, scanned = 0;
-    ProcessingData data = {
-        .buffer = buffer,
-        .comment = comment,
-        .i = i,
-        .key = key,
-        .last_buffer_character = last_buffer_character,
-        .line_number = line_number,
-        .looking_for_eq = looking_for_eq,
-        .reading_key = reading_key,
-        .reading_value = reading_value,
-        .scanned = scanned,
-        .value = value,
-    };
-
-    while (scanned = file.readsome(buffer, kBufferSize)) {
-        for (i = 0; i < scanned; ++i) {
-            if (buffer[i] == '\n') {
-                line_number++;
+    while (data.scanned = file.readsome(data.buffer, kBufferSize)) {
+        for (data.i = 0; data.i < data.scanned; ++data.i) {
+            if (data.buffer[data.i] == '\n') {
+                data.line_number++;
             }
             bool to_continue = 0;
             ExitCode cooment_error = ProcessDataComments(data, to_continue);
@@ -262,58 +310,26 @@ ExitCode ReadData(std::ifstream& file,
             }
             if (to_continue) continue;
             
-
-            if (looking_for_eq) {
-                if (buffer[i] == '=') {
-                    looking_for_eq = false;
-                    reading_value = true;
-                    continue;
-                }
-                if (buffer[i] != ' ') {
-                    std::cerr << "syntax error in data file: character " << buffer[i] << " between key and =" 
-                    << " in " << line_number << " line" << '\n';
-                    return ExitCode::kOtherError;
-                }
+            ExitCode looking_for_eq_error = LookForEqualence(data, to_continue);
+            if (looking_for_eq_error != ExitCode::kSuccess) {
+                return looking_for_eq_error;
             }
+            if (to_continue) continue;
+            
 
-            else if (reading_value) {
-                if (buffer[i] == ' ' && value.length == 0) continue;
-                if (buffer[i] == ' ' && value.length || buffer[i] == '\n'
-                || i == scanned - 1 && scanned < kBufferSize) {
-                    reading_value = false;
-                    if (buffer[i] == '\n') reading_key = true;
-                    if (buffer[i] != ' ' && buffer[i] != '\n') {
-                        if (!IsSymbolAllowed(buffer[i])) {
-                            std::cerr << "Incorrect symbol " << buffer[i] 
-                            << " in line " << line_number << '\n';
-                            return ExitCode::kOtherError;
-                        }
-                        WriteNewToSchVector(value, buffer[i]);
-                    }
-                    key_number++;
+            ExitCode reading_value_error = ReadDataValue(data, to_continue);
+            if (reading_key_error != ExitCode::kSuccess) {
+                return reading_key_error;
+            } 
+            if (to_continue) continue;
 
-                    EquateCharArrays(key.line, key.length, key_value[key_number * 2]);
-                    EquateCharArrays(value.line, value.length, key_value[key_number * 2 + 1]);
-
-                    ClearSchVector(key);
-                    ClearSchVector(value);
-                    continue;
-                }
-                if (!IsSymbolAllowed(buffer[i])) {
-                    std::cerr << "Incorrect symbol " << buffer[i] 
-                    << " in " << line_number << " line" << std::endl;
-                    return ExitCode::kOtherError;
-                }
-                WriteNewToSchVector(value, buffer[i]);
-            }
-
-           if (buffer[i] == '\n') {
-                reading_key = true;
+           if (data.buffer[data.i] == '\n') {
+                data.reading_key = true;
             }
         }
-        last_buffer_character = buffer[scanned - 1];
+        data.last_buffer_character = data.buffer[data.scanned - 1];
     }
-    if (key.length || value.length) {
+    if (data.key.length || data.value.length) {
         std::cerr << "Not finished data: key or value not ended (saved)";
         return ExitCode::kOtherError;
     }
