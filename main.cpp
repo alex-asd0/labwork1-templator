@@ -76,7 +76,8 @@ ExitCode ParseArguments(int argc, char** argv,
     }
 
     if (std::strlen(template_path) == 0 || std::strlen(data_path) == 0) {
-        std::cerr << "Not all required arguments: no template path or data path" << '\n';
+        std::cerr << "Not all required arguments: no template path or data"
+        << " path" << '\n';
         return ExitCode::kArgumentConsoleError;
     }
     return ExitCode::kSuccess;
@@ -142,7 +143,7 @@ void EquateCharArrays(char* from, size_t from_length, char* to) {
     to[from_length] = '\0';
 }
 
-
+// big sructure of all data in ReadData
 struct ProcessingData {
     char buffer[kBufferSize];
     bool comment = false;
@@ -163,8 +164,9 @@ ExitCode ProcessDataComments(ProcessingData& d, bool& to_continue) {
     if (d.buffer[d.i] == '\n') {
         d.line_number++;
     }
+
     if ((d.buffer[d.i] == '#' 
-        || d.i < d.scanned - 1 && d.buffer[d.i] == '/' && d.buffer[d.i + 1] == '/' 
+        || d.i < d.scanned - 1 && d.buffer[d.i] == '/' && d.buffer[d.i + 1] == '/'
         || d.i == 0 && d.buffer[d.i] == '/' && d.last_buffer_character == '/')
         && d.key.length == 0 && d.value.length == 0 && !d.looking_for_eq) {
             d.comment = true;
@@ -183,7 +185,6 @@ ExitCode ProcessDataComments(ProcessingData& d, bool& to_continue) {
             d.comment = false;
             d.reading_key = true;
         }
-
     }
     else if (d.i == d.scanned - 1 && d.buffer[d.i] == '/') {
         // probably start of new comment in the buffer's end
@@ -194,82 +195,86 @@ ExitCode ProcessDataComments(ProcessingData& d, bool& to_continue) {
 }
 
 ExitCode ReadDataKey(ProcessingData& d) {
-    if (d.reading_key) {
-        // spaces or \n before key
-        if ((d.buffer[d.i] == ' ' || d.buffer[d.i] == '\n') && d.key.length == 0) {
-            return ExitCode::kSuccess;
-        };
-        
-        if (d.buffer[d.i] == ' ' || d.buffer[d.i] == '=') {
-            // after - key end
-            d.reading_key = false;
-            d.looking_for_eq = true;
-            return ExitCode::kSuccess;
-        }
-
-        if (!IsSymbolAllowed(d.buffer[d.i])) {
-            std::cerr << "Incorrect symbol " << d.buffer[d.i] 
-            << " in " << d.line_number << " line" << '\n';
-            return ExitCode::kOtherError;
-        }
-        WriteNewToSchVector(d.key, d.buffer[d.i]);
+    // spaces or \n before key
+    if (
+        (d.buffer[d.i] == ' ' || d.buffer[d.i] == '\n') 
+        && d.key.length == 0
+    ) {
+        return ExitCode::kSuccess;
     }
+    
+    if (d.buffer[d.i] == ' ' || d.buffer[d.i] == '=') {
+        // after - key end
+        d.reading_key = false;
+        d.looking_for_eq = true;
+        return ExitCode::kSuccess;
+    }
+
+    if (!IsSymbolAllowed(d.buffer[d.i])) {
+        std::cerr << "Incorrect symbol " << d.buffer[d.i] 
+        << " in " << d.line_number << " line" << '\n';
+        return ExitCode::kOtherError;
+    }
+    WriteNewToSchVector(d.key, d.buffer[d.i]);
+    
     return ExitCode::kSuccess;
 }
 
 ExitCode LookForEqualence(ProcessingData& d, bool& to_continue) {
     to_continue = 0;
-    if (d.looking_for_eq) {
-        if (d.buffer[d.i] == '=') {
-            d.looking_for_eq = false;
-            d.reading_value = true;
+    if (d.buffer[d.i] == '=') {
+        d.looking_for_eq = false;
+        d.reading_value = true;
 
-            to_continue = true;
-            return ExitCode::kSuccess;
-        }
-        if (d.buffer[d.i] != ' ') {
-            std::cerr << "syntax error in data file: character " << d.buffer[d.i] << " between key and =" 
-            << " in " << d.line_number << " line" << '\n';
-            return ExitCode::kOtherError;
-        }
+        to_continue = true;
+        return ExitCode::kSuccess;
+    }
+    if (d.buffer[d.i] != ' ') {
+        std::cerr << "syntax error in data file: character " 
+        << d.buffer[d.i] << " between key and =" 
+        << " in " << d.line_number << " line" << '\n';
+
+        return ExitCode::kOtherError;
     }
     return ExitCode::kSuccess;
 }
 
 ExitCode ReadDataValue(ProcessingData& d) {
-    if (d.reading_value) {
-        if (d.buffer[d.i] == ' ' && d.value.length == 0) {
-            return ExitCode::kSuccess;
-        }
-        if (d.buffer[d.i] == ' ' && d.value.length || d.buffer[d.i] == '\n'
-        || d.i == d.scanned - 1 && d.scanned < kBufferSize) {
-            d.reading_value = false;
-            if (d.buffer[d.i] == '\n') d.reading_key = true;
-            if (d.buffer[d.i] != ' ' && d.buffer[d.i] != '\n') {
-                if (!IsSymbolAllowed(d.buffer[d.i])) {
-                    std::cerr << "Incorrect symbol " << d.buffer[d.i] 
-                    << " in line " << d.line_number << '\n';
-                    return ExitCode::kOtherError;
-                }
-                WriteNewToSchVector(d.value, d.buffer[d.i]);
-            }
-            d.key_number++;
-
-            EquateCharArrays(d.key.line, d.key.length, d.key_value[d.key_number * 2]);
-            EquateCharArrays(d.value.line, d.value.length, d.key_value[d.key_number * 2 + 1]);
-
-            ClearSchVector(d.key);
-            ClearSchVector(d.value);
-
-            return ExitCode::kSuccess;
-        }
-        if (!IsSymbolAllowed(d.buffer[d.i])) {
-            std::cerr << "Incorrect symbol " << d.buffer[d.i] 
-            << " in " << d.line_number << " line" << std::endl;
-            return ExitCode::kOtherError;
-        }
-        WriteNewToSchVector(d.value, d.buffer[d.i]);
+    if (d.buffer[d.i] == ' ' && d.value.length == 0) {
+        return ExitCode::kSuccess;
     }
+    if (d.buffer[d.i] == ' ' && d.value.length || d.buffer[d.i] == '\n'
+    || d.i == d.scanned - 1 && d.scanned < kBufferSize) {
+        d.reading_value = false;
+        if (d.buffer[d.i] == '\n') d.reading_key = true;
+
+        if (d.buffer[d.i] != ' ' && d.buffer[d.i] != '\n') {
+            if (!IsSymbolAllowed(d.buffer[d.i])) {
+                std::cerr << "Incorrect symbol " << d.buffer[d.i] 
+                << " in line " << d.line_number << '\n';
+                return ExitCode::kOtherError;
+            }
+            WriteNewToSchVector(d.value, d.buffer[d.i]);
+        }
+        d.key_number++;
+
+        EquateCharArrays(d.key.line, d.key.length, 
+            d.key_value[d.key_number * 2]);
+        EquateCharArrays(d.value.line, d.value.length, 
+            d.key_value[d.key_number * 2 + 1]);
+
+        ClearSchVector(d.key);
+        ClearSchVector(d.value);
+
+        return ExitCode::kSuccess;
+    }
+    if (!IsSymbolAllowed(d.buffer[d.i])) {
+        std::cerr << "Incorrect symbol " << d.buffer[d.i] 
+        << " in " << d.line_number << " line" << std::endl;
+        return ExitCode::kOtherError;
+    }
+    WriteNewToSchVector(d.value, d.buffer[d.i]);
+    
     return ExitCode::kSuccess;
 }
 
@@ -299,21 +304,27 @@ ExitCode ReadData(std::ifstream& file,
             }
             if (to_continue) continue;
 
-            ExitCode reading_key_error = ReadDataKey(data);
-            if (reading_key_error != ExitCode::kSuccess) {
-                return reading_key_error;
+            if (data.reading_key) {
+                ExitCode reading_key_error = ReadDataKey(data);
+                if (reading_key_error != ExitCode::kSuccess) {
+                    return reading_key_error;
+                }
             }
             
-            ExitCode looking_for_eq_error = LookForEqualence(data, to_continue);
-            if (looking_for_eq_error != ExitCode::kSuccess) {
-                return looking_for_eq_error;
+            if (data.looking_for_eq) {
+                ExitCode looking_for_eq_error = LookForEqualence(data, to_continue);
+                if (looking_for_eq_error != ExitCode::kSuccess) {
+                    return looking_for_eq_error;
+                }
+                if (to_continue) continue;
             }
-            if (to_continue) continue;
             
-            ExitCode reading_value_error = ReadDataValue(data);
-            if (reading_key_error != ExitCode::kSuccess) {
-                return reading_key_error;
-            } 
+            if (data.reading_value) {
+                ExitCode reading_value_error = ReadDataValue(data);
+                if (reading_value_error != ExitCode::kSuccess) {
+                    return reading_value_error;
+                } 
+            }
 
            if (data.buffer[data.i] == '\n') {
                 data.reading_key = true;
@@ -361,6 +372,7 @@ ExitCode FindKey(std::ofstream& out, char* key, int key_num,
     return ExitCode::kNonExestingKeyInTemplate;
 }
 
+// structure of all template data in ReadTemplate
 struct TemplateData {
     char buffer[kBufferSize];
     bool closing_scopes = false; // signal, we find }, next must be }
@@ -370,7 +382,7 @@ struct TemplateData {
     const char (&key_value)[kMaxKeyValueNumber][kMaxLineLength];
     std::ofstream& out;
     bool reading_key = false;
-    bool reading_scopes = false;
+    bool reading_scopes = false;  // includeing key
     int scanned = 0;
     char two_last_buffer_symbols[3] = {'\0', '\0', '\0'};
 };
@@ -424,7 +436,10 @@ ExitCode OpenScopesTemplate(TemplateData& d) {
     // find first {
     // if we catch { it's not buffer's end because we catch it above
     // if w catch { in i + 1 it's not end too
-    if (d.i == 0 && d.buffer[d.i] == '{' && d.two_last_buffer_symbols[1] == '{' && d.buffer[d.i + 1] != '{') {
+    if (
+        d.i == 0 && d.buffer[d.i] == '{' 
+        && d.two_last_buffer_symbols[1] == '{' && d.buffer[d.i + 1] != '{'
+    ) {
         d.reading_scopes = true;
         d.i += 1; // skip current {
         if (d.two_last_buffer_symbols[0] == '{') {
@@ -433,7 +448,8 @@ ExitCode OpenScopesTemplate(TemplateData& d) {
         d.two_last_buffer_symbols[0] = '\0';
         d.two_last_buffer_symbols[1] = '\0';
     }
-    else if (d.i == 0 && d.buffer[d.i] != '{' && std::strcmp(d.two_last_buffer_symbols, "{{") == 0) {
+    else if (d.i == 0 && d.buffer[d.i] != '{' 
+        && std::strcmp(d.two_last_buffer_symbols, "{{") == 0) {
         if (d.reading_scopes) {
             std::cerr << "syntax";
             return ExitCode::kTemplateSyntaxError;
@@ -441,7 +457,6 @@ ExitCode OpenScopesTemplate(TemplateData& d) {
         d.reading_scopes = true;
         d.two_last_buffer_symbols[0] = '\0';
         d.two_last_buffer_symbols[1] = '\0';
-        // !!! maybe error 
     } else if (d.i == 0 && !d.reading_scopes) {
         if (std::strcmp(d.two_last_buffer_symbols, "{{") == 0) {
         OutputCharacters(d.out, d.two_last_buffer_symbols);
@@ -455,7 +470,8 @@ ExitCode OpenScopesTemplate(TemplateData& d) {
         }
     }
 
-    if (d.buffer[d.i] == '{' && d.buffer[d.i + 1] == '{' && d.buffer[d.i + 2] != '{') {
+    if (d.buffer[d.i] == '{' && d.buffer[d.i + 1] == '{' 
+        && d.buffer[d.i + 2] != '{') {
         if (d.reading_scopes) {
             std::cerr << "syntax";
             return ExitCode::kTemplateSyntaxError;
@@ -503,9 +519,12 @@ TemplateData InitializeTemplateDataStructure(
     };
 }
 
-ExitCode ReadTemplate(std::ifstream& file, std::ofstream& out, const int key_number,
+ExitCode ReadTemplate(
+    std::ifstream& file, std::ofstream& out, const int key_number,
     const char (&key_value)[kMaxKeyValueNumber][kMaxLineLength]) {
-    TemplateData data = InitializeTemplateDataStructure(out, key_number, key_value);
+    TemplateData data = InitializeTemplateDataStructure(
+        out, key_number, key_value
+    );
 
     while (data.scanned = file.readsome(data.buffer, kBufferSize)) {
         for (data.i = 0; data.i < data.scanned; ++data.i) {
@@ -548,8 +567,9 @@ int main(int argc, char** argv){
     char data_path[kMaxFilePathLength];
     char output_path[kMaxFilePathLength];
 
-    ExitCode argument_process_code = ParseArguments(argc, argv, template_path,
-        data_path, output_path);
+    ExitCode argument_process_code = ParseArguments(
+        argc, argv, template_path, data_path, output_path
+    );
     if (argument_process_code != ExitCode::kSuccess) {
         return static_cast<int>(argument_process_code);
     }
@@ -557,8 +577,10 @@ int main(int argc, char** argv){
 	std::ifstream template_file, data_file;
     std::ofstream output_file;
 
-    ExitCode files_open_code = OpenFiles(template_file, data_file, output_file,
-        template_path, data_path, output_path);
+    ExitCode files_open_code = OpenFiles(
+        template_file, data_file, output_file,
+        template_path, data_path, output_path
+    );
     if (files_open_code != ExitCode::kSuccess) {
         return static_cast<int>(files_open_code);
     }
