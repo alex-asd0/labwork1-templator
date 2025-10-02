@@ -361,172 +361,170 @@ ExitCode FindKey(std::ofstream& out, char* key, int key_num,
     return ExitCode::kNonExestingKeyInTemplate;
 }
 
-struct CloseScopeTemplateData {
-    char* buffer;
-    int& i;
-    bool& reading_scopes;
-    bool& closing_scopes;
-    char* key;
-    int& key_ind;
+struct TemplateData {
+    char buffer[kBufferSize];
+    bool closing_scopes = false; // signal, we find }, next must be }
+    int i = 0;
+    SimpleCharVector key;
+    const int key_number;
+    const char (&key_value)[kMaxKeyValueNumber][kMaxLineLength];
+    std::ofstream& out;
+    bool reading_key = false;
+    bool reading_scopes = false;
+    int scanned = 0;
+    char two_last_buffer_symbols[3] = {'\0', '\0', '\0'};
 };
 
-// ExitCode CloseScopesTemplate(CloseScopeTemplateData data) {
-//     if (data.buffer[data.i] == '}' && data.reading_scopes) {
-//         if (!data.closing_scopes) {
-//             data.closing_scopes = true;
-//             continue;
-//         }
-//         data.closing_scopes = false;
-//         data.reading_scopes = false;
-//         // ready key
+ExitCode CloseScopesTemplate(TemplateData& d, bool& to_continue) {
+    to_continue = 0;
+    if (d.buffer[d.i] == '}' && d.reading_scopes) {
+        if (!d.closing_scopes) {
+            d.closing_scopes = true;
+            to_continue = 1;
+            return ExitCode::kSuccess;
+        }
+        d.closing_scopes = false;
+        d.reading_scopes = false;
+        // ready key
     
-//         // find key and print it
-//         ExitCode find_key_error = FindKey(data.key, key_value_num, key_value);
-//         if (find_key_error != ExitCode::kSuccess) {
-//             return find_key_error;
-//         }
+        // find key and print it
+        ExitCode find_key_error = FindKey(d.out, d.key.line,
+            d.key_number, d.key_value);
 
-//         key[0] = '\0';  // clear key
-//         key_ind = 0;
-//         continue;
-//     }
+        if (find_key_error != ExitCode::kSuccess) {
+            return find_key_error;
+        }
 
-//     if (closing_scopes) {
-//         std::cerr << "} isn't closing variable";
-//         return ExitCode::kTemplateSyntaxError;
-//     }
-// }
+        ClearSchVector(d.key);
+        to_continue = 1;
+        return ExitCode::kSuccess;
+    }
+    if (d.closing_scopes) {
+        std::cerr << "} isn't closing variable";
+        return ExitCode::kTemplateSyntaxError;
+    }
 
+    // last 2 {{
+    if (d.i == d.scanned - 2 && d.buffer[d.i] == '{' && d.buffer[d.i + 1] == '{') {
+        to_continue = 1;
+        return ExitCode::kSuccess;
+    }
+    if (d.i == d.scanned - 1 && d.buffer[d.i] == '{') {
+        to_continue = 1;
+        return ExitCode::kSuccess;
+    }
+    return ExitCode::kSuccess;
+}
 
-ExitCode ReadKeyTemplate(std::ifstream& file, std::ofstream& out, const int key_value_num,
+ExitCode OpenScopesTemplate(TemplateData& d) {
+    /* scopes variants
+        {{_
+        _{{_
+    */
+    // find first {
+    // if we catch { it's not buffer's end because we catch it above
+    // if w catch { in i + 1 it's not end too
+    if (d.i == 0 && d.buffer[d.i] == '{' && d.two_last_buffer_symbols[1] == '{' && d.buffer[d.i + 1] != '{') {
+        d.reading_scopes = true;
+        d.i += 1; // skip current {
+        if (d.two_last_buffer_symbols[0] == '{') {
+            OutputCharacters(d.out, d.two_last_buffer_symbols);
+        }
+        d.two_last_buffer_symbols[0] = '\0';
+        d.two_last_buffer_symbols[1] = '\0';
+    }
+    else if (d.i == 0 && d.buffer[d.i] != '{' && std::strcmp(d.two_last_buffer_symbols, "{{") == 0) {
+        if (d.reading_scopes) {
+            std::cerr << "syntax";
+            return ExitCode::kTemplateSyntaxError;
+        }
+        d.reading_scopes = true;
+        d.two_last_buffer_symbols[0] = '\0';
+        d.two_last_buffer_symbols[1] = '\0';
+        // !!! maybe error 
+    } else if (d.i == 0 && !d.reading_scopes) {
+        if (std::strcmp(d.two_last_buffer_symbols, "{{") == 0) {
+        OutputCharacters(d.out, d.two_last_buffer_symbols);
+        d.two_last_buffer_symbols[0] = '\0';
+        d.two_last_buffer_symbols[1] = '\0';
+        }
+        else if (d.two_last_buffer_symbols[1] == '{') {
+            OutputTemplate(d.out, d.two_last_buffer_symbols[1]);
+            d.two_last_buffer_symbols[0] = '\0';
+            d.two_last_buffer_symbols[1] = '\0';
+        }
+    }
+
+    if (d.buffer[d.i] == '{' && d.buffer[d.i + 1] == '{' && d.buffer[d.i + 2] != '{') {
+        if (d.reading_scopes) {
+            std::cerr << "syntax";
+            return ExitCode::kTemplateSyntaxError;
+        }
+        d.reading_scopes = true;
+        d.i += 2; // the next is {{, so skip it to read key
+    }
+    return ExitCode::kSuccess;
+}
+
+TemplateData InitializeTemplateDataStructure(
+    std::ofstream& out, const int key_number, 
+    const char (&key_value)[kMaxKeyValueNumber][kMaxLineLength]
+) {
+    return {
+        .key_number = key_number,
+        .key_value = key_value,
+        .out = out
+    };
+}
+ExitCode ReadKeyTemplate(std::ifstream& file, std::ofstream& out, const int key_number,
     const char (&key_value)[kMaxKeyValueNumber][kMaxLineLength]) {
+    TemplateData data = InitializeTemplateDataStructure(out, key_number, key_value);
 
-    bool reading_scopes = false;
-    bool reading_key = false;
-    bool closing_scopes = false;  // signal, we find }, next must be }
-    
-    char key[kMaxLineLength];
-    int key_ind = 0;
-    key[0] = '\0';
-    char buffer[kBufferSize];
-    char two_last_buffer_symbols[3] = {'\0', '\0', '\0'};
-    while (int scanned = file.readsome(buffer, kBufferSize)) {
-        for (int i = 0; i < scanned; ++i) {
-            if (buffer[i] == '}' && reading_scopes) {
-                if (!closing_scopes) {
-                    closing_scopes = true;
-                    continue;
-                }
-                closing_scopes = false;
-                reading_scopes = false;
-                // ready key
-            
-                // find key and print it
-                ExitCode find_key_error = FindKey(out, key, key_value_num, key_value);
-                if (find_key_error != ExitCode::kSuccess) {
-                    return find_key_error;
-                }
+    while (data.scanned = file.readsome(data.buffer, kBufferSize)) {
+        for (data.i = 0; data.i < data.scanned; ++data.i) {
+            bool to_continue = 0;
+            ExitCode closing_scopes_error = CloseScopesTemplate(data, to_continue);
+            if (closing_scopes_error != ExitCode::kSuccess) {
+                return closing_scopes_error;
+            }
+            if (to_continue) continue;
 
-                key[0] = '\0';  // clear key
-                key_ind = 0;
-                continue;
-            }
-            if (closing_scopes) {
-                std::cerr << "} isn't closing variable";
-                return ExitCode::kTemplateSyntaxError;
-            }
-
-            // last 2 {{
-            if (i == scanned - 2 && buffer[i] == '{' && buffer[i + 1] == '{') {
-                continue;
-            }
-            if (i == scanned - 1 && buffer[i] == '{') {
-                continue;
+            ExitCode open_scopes_error = OpenScopesTemplate(data);
+            if (open_scopes_error != ExitCode::kSuccess) {
+                return open_scopes_error;
             }
             
-            /* scopes variants
-                {{_
-                _{{_
-            */
-
-            // find first {
-            // if we catch { it's not buffer's end because we catch it above
-            // if w catch { in i + 1 it's not end too
-            
-            if (i == 0 && buffer[i] == '{' && two_last_buffer_symbols[1] == '{' && buffer[i + 1] != '{') {
-                reading_scopes = true;
-                i += 1; // skip current {
-                if (two_last_buffer_symbols[0] == '{') {
-                    OutputCharacters(out, two_last_buffer_symbols);
-                }
-                two_last_buffer_symbols[0] = '\0';
-                two_last_buffer_symbols[1] = '\0';
-            }
-            else if (i == 0 && buffer[i] != '{' && std::strcmp(two_last_buffer_symbols, "{{") == 0) {
-                if (reading_scopes) {
-                    std::cerr << "syntax";
-                    return ExitCode::kTemplateSyntaxError;
-                }
-                reading_scopes = true;
-                two_last_buffer_symbols[0] = '\0';
-                two_last_buffer_symbols[1] = '\0';
-                // !!! maybe error 
-            } else if (i == 0 && !reading_scopes) {
-                if (std::strcmp(two_last_buffer_symbols, "{{") == 0) {
-                OutputCharacters(out, two_last_buffer_symbols);
-                two_last_buffer_symbols[0] = '\0';
-                two_last_buffer_symbols[1] = '\0';
-                }
-                else if (two_last_buffer_symbols[1] == '{') {
-                    OutputTemplate(out, two_last_buffer_symbols[1]);
-                    two_last_buffer_symbols[0] = '\0';
-                    two_last_buffer_symbols[1] = '\0';
-                }
-            }
-
-            if (buffer[i] == '{' && buffer[i + 1] == '{' && buffer[i + 2] != '{') {
-                if (reading_scopes) {
-                    std::cerr << "syntax";
-                    return ExitCode::kTemplateSyntaxError;
-                }
-                reading_scopes = true;
-                i += 2; // the next is {{, so skip it to read key
-            } 
-            
-            
-            if (reading_scopes) {
-                if (buffer[i] == ' ') {
-                    if (reading_key) {
-                        reading_key = false;
+            if (data.reading_scopes) {
+                if (data.buffer[data.i] == ' ') {
+                    if (data.reading_key) {
+                        data.reading_key = false;
                     }
                     continue;
                 }
                 // stopped reading but get symbol
-                if (!reading_key && key_ind) {
+                if (!data.reading_key && data.key.length) {
                     std::cerr << "syntax";
                     return ExitCode::kTemplateSyntaxError;
                 }
-                reading_key = true;
-                if (!IsSymbolAllowed(buffer[i])) {
-                    std::cerr << "Incorrect symbol " << buffer[i] << " in template, line:" << buffer << "|\n";
+                data.reading_key = true;
+                if (!IsSymbolAllowed(data.buffer[data.i])) {
+                    std::cerr << "Incorrect symbol " << data.buffer[data.i] 
+                    << " in template, line:" << data.buffer << "|\n";
                     return ExitCode::kNonExestingKeyInTemplate;
                 }
-                
-                key[key_ind] = buffer[i];
-                key_ind++;
-                key[key_ind] = '\0';
+                WriteNewToSchVector(data.key, data.buffer[data.i]);
             }
 
             // common symbols
-            if (!reading_scopes) {
-                OutputTemplate(out, buffer[i]);
+            if (!data.reading_scopes) {
+                OutputTemplate(data.out, data.buffer[data.i]);
             }
         }
 
-        two_last_buffer_symbols[0] = buffer[scanned - 2];
-        two_last_buffer_symbols[1] = buffer[scanned - 1];
+        data.two_last_buffer_symbols[0] = data.buffer[data.scanned - 2];
+        data.two_last_buffer_symbols[1] = data.buffer[data.scanned - 1];
     }
-    if (two_last_buffer_symbols == "{{") {
+    if (data.two_last_buffer_symbols == "{{") {
         std::cerr << "{{ in file's end";
         return ExitCode::kTemplateSyntaxError;
     }
