@@ -135,13 +135,13 @@ void ClearSchVector(SimpleCharVector& vec) {
     }
     vec.length = 0;
 }
-
 void EquateCharArrays(char* from, size_t from_length, char* to) {
     for (int i = 0; i < from_length; ++i) {
         to[i] = from[i];
     }
     to[from_length] = '\0';
 }
+
 
 struct ProcessingData {
     char buffer[kBufferSize];
@@ -466,6 +466,32 @@ ExitCode OpenScopesTemplate(TemplateData& d) {
     return ExitCode::kSuccess;
 }
 
+ExitCode ReadScopesContaining(TemplateData& d, bool& to_continue) {
+    to_continue = 0;
+    if (d.reading_scopes) {
+        if (d.buffer[d.i] == ' ') {
+            if (d.reading_key) {
+                d.reading_key = false;
+            }
+            to_continue = 1;
+            return ExitCode::kSuccess;
+        }
+        // stopped reading but get symbol
+        if (!d.reading_key && d.key.length) {
+            std::cerr << "syntax";
+            return ExitCode::kTemplateSyntaxError;
+        }
+        d.reading_key = true;
+        if (!IsSymbolAllowed(d.buffer[d.i])) {
+            std::cerr << "Incorrect symbol " << d.buffer[d.i] 
+            << " in template, line:" << d.buffer << "|\n";
+            return ExitCode::kNonExestingKeyInTemplate;
+        }
+        WriteNewToSchVector(d.key, d.buffer[d.i]);
+    }
+    return ExitCode::kSuccess;
+}
+
 TemplateData InitializeTemplateDataStructure(
     std::ofstream& out, const int key_number, 
     const char (&key_value)[kMaxKeyValueNumber][kMaxLineLength]
@@ -476,51 +502,36 @@ TemplateData InitializeTemplateDataStructure(
         .out = out
     };
 }
-ExitCode ReadKeyTemplate(std::ifstream& file, std::ofstream& out, const int key_number,
+
+ExitCode ReadTemplate(std::ifstream& file, std::ofstream& out, const int key_number,
     const char (&key_value)[kMaxKeyValueNumber][kMaxLineLength]) {
     TemplateData data = InitializeTemplateDataStructure(out, key_number, key_value);
 
     while (data.scanned = file.readsome(data.buffer, kBufferSize)) {
         for (data.i = 0; data.i < data.scanned; ++data.i) {
             bool to_continue = 0;
-            ExitCode closing_scopes_error = CloseScopesTemplate(data, to_continue);
-            if (closing_scopes_error != ExitCode::kSuccess) {
-                return closing_scopes_error;
+            ExitCode closing_scopes_code = CloseScopesTemplate(data, to_continue);
+            if (closing_scopes_code != ExitCode::kSuccess) {
+                return closing_scopes_code;
             }
             if (to_continue) continue;
 
-            ExitCode open_scopes_error = OpenScopesTemplate(data);
-            if (open_scopes_error != ExitCode::kSuccess) {
-                return open_scopes_error;
+            ExitCode open_scopes_code = OpenScopesTemplate(data);
+            if (open_scopes_code != ExitCode::kSuccess) {
+                return open_scopes_code;
             }
             
-            if (data.reading_scopes) {
-                if (data.buffer[data.i] == ' ') {
-                    if (data.reading_key) {
-                        data.reading_key = false;
-                    }
-                    continue;
-                }
-                // stopped reading but get symbol
-                if (!data.reading_key && data.key.length) {
-                    std::cerr << "syntax";
-                    return ExitCode::kTemplateSyntaxError;
-                }
-                data.reading_key = true;
-                if (!IsSymbolAllowed(data.buffer[data.i])) {
-                    std::cerr << "Incorrect symbol " << data.buffer[data.i] 
-                    << " in template, line:" << data.buffer << "|\n";
-                    return ExitCode::kNonExestingKeyInTemplate;
-                }
-                WriteNewToSchVector(data.key, data.buffer[data.i]);
+            ExitCode reading_scopes_code = ReadScopesContaining(data, to_continue);
+            if (reading_scopes_code != ExitCode::kSuccess) {
+                return reading_scopes_code;
             }
+            if (to_continue) continue;
 
             // common symbols
             if (!data.reading_scopes) {
                 OutputTemplate(data.out, data.buffer[data.i]);
             }
         }
-
         data.two_last_buffer_symbols[0] = data.buffer[data.scanned - 2];
         data.two_last_buffer_symbols[1] = data.buffer[data.scanned - 1];
     }
@@ -560,7 +571,7 @@ int main(int argc, char** argv){
         return static_cast<int>(process_data_code);
     }
 
-    ExitCode process_template_code = ReadKeyTemplate(template_file, output_file, 
+    ExitCode process_template_code = ReadTemplate(template_file, output_file, 
         key_number, key_value);
     if (process_template_code != ExitCode::kSuccess) {
         return static_cast<int>(process_template_code);
