@@ -126,8 +126,9 @@ bool IsSymbolAllowed(char symbol) {
 ExitCode ProcessData(std::ifstream& data_file, int& key_value_number,
     char (&key_value)[kMaxKeyValueNumber][kMaxLineLength]) {
     char line[kMaxLineLength];
-
+    key_value_number = 0;
     for (int i = 0; data_file.getline(line, kMaxLineLength, '\n'); ++i) {
+        if (std::strlen(line) == 0) continue; // empty line
         int j = 0;
         // skip spaces in the begining
         for (;j < std::strlen(line) && line[j] == ' '; ++j) {}
@@ -142,10 +143,11 @@ ExitCode ProcessData(std::ifstream& data_file, int& key_value_number,
             ++j, ++k) {
             if (!IsSymbolAllowed(line[j])) {
                 std::cerr << "Incorrect symbol " << line[j] 
-                << " in line " << i + 1 << " '" << line << '\n';
+                << " in line " << i + 1 << "HERE ERROR '" << line << '\n';
                 return ExitCode::kOtherError;
             }
-            key_value[2 * i][k] = line[j];
+            key_value[2 * key_value_number][k] = line[j];
+            key_value[2 * key_value_number][k + 1] = '\0';
         }
 
         // skip spaces between KEY and =
@@ -158,14 +160,15 @@ ExitCode ProcessData(std::ifstream& data_file, int& key_value_number,
         for (int k = 0; j < std::strlen(line) && line[j] != ' '; ++j, ++k) {
             if (!IsSymbolAllowed(line[j])) {
                 std::cerr << "Incorrect symbol " << line[j] << " in line " 
-                << i + 1 << '\n';
+                << i + 1 << "HERE ERROR '" << line << '\n';
                 return ExitCode::kOtherError;
             }
-            key_value[2 * i + 1][k] = line[j];
+            key_value[2 * key_value_number + 1][k] = line[j];
+            key_value[2 * key_value_number + 1][k + 1] = '\0';
         }
 
-        if (std::strlen(key_value[2 * i]) == 0 
-        || std::strlen(key_value[2 * i + 1]) == 0) {
+        if (std::strlen(key_value[2 * key_value_number]) == 0 
+        || std::strlen(key_value[2 * key_value_number + 1]) == 0) {
             std::cerr << "There is no key or value in data file in " 
             << i + 1 << " line" << '\n';
             return ExitCode::kOtherError;
@@ -189,6 +192,7 @@ void OutputCharacters(std::ofstream& out, const char* line) {
         OutputTemplate(out, line[i]);
     }
 }
+
 // find key from key_value massive and print it
 ExitCode FindKey(std::ofstream& out, char* key, int key_value_num,
     const char (&key_value)[kMaxKeyValueNumber][kMaxLineLength]) {
@@ -197,18 +201,14 @@ ExitCode FindKey(std::ofstream& out, char* key, int key_value_num,
         return ExitCode::kTemplateSyntaxError;
     }
 
-    bool key_found = false;
     for (int j = key_value_num * 2 - 2; j >= 0; j -= 2) {
         if (std::strcmp(key_value[j], key) == 0) {
             OutputCharacters(out, key_value[j + 1]);
-            key_found = true;
+            return ExitCode::kSuccess;
         }
     }
-    if (!key_found) {
-        std::cerr << "non existing key " << key << " in template\n";
-        return ExitCode::kNonExestingKeyInTemplate;
-    }
-    return ExitCode::kSuccess;
+    std::cerr << "non existing key " << key << " in template\n";
+    return ExitCode::kNonExestingKeyInTemplate;
 }
 
 struct CloseScopeTemplateData {
@@ -219,6 +219,7 @@ struct CloseScopeTemplateData {
     char* key;
     int& key_ind;
 };
+
 // ExitCode CloseScopesTemplate(CloseScopeTemplateData data) {
 //     if (data.buffer[data.i] == '}' && data.reading_scopes) {
 //         if (!data.closing_scopes) {
@@ -304,6 +305,7 @@ ExitCode ReadKeyTemplate(std::ifstream& file, std::ofstream& out, const int key_
             
             if (i == 0 && buffer[i] == '{' && two_last_buffer_symbols[1] == '{' && buffer[i + 1] != '{') {
                 reading_scopes = true;
+                i += 1; // skip current {
                 if (two_last_buffer_symbols[0] == '{') {
                     OutputCharacters(out, two_last_buffer_symbols);
                 }
