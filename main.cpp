@@ -25,7 +25,7 @@ const char kArgumentNameOutputFull[] = "--output";
 const char kArgumentNameDataShort[] = "-d";
 const char kArgumentNameDataFull[] = "--data";
 // other consts
-const char kAllowedCharacters[] = "abcdefghijklmnopqrstuvwxyzAbCDEFGHIJKLMNO" \
+const char kAllowedCharacters[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNO" \
 "PQRSTUVWXYZ0123456789_";
 
 
@@ -142,7 +142,7 @@ ExitCode ProcessData(std::ifstream& data_file, int& key_value_number,
             ++j, ++k) {
             if (!IsSymbolAllowed(line[j])) {
                 std::cerr << "Incorrect symbol " << line[j] 
-                << " in line " << i + 1 << '\n';
+                << " in line " << i + 1 << " '" << line << '\n';
                 return ExitCode::kOtherError;
             }
             key_value[2 * i][k] = line[j];
