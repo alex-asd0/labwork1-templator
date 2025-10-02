@@ -160,7 +160,9 @@ struct ProcessingData {
 };
 
 ExitCode ProcessDataComments(ProcessingData& d, bool& to_continue) {
-    to_continue = 0;
+    if (d.buffer[d.i] == '\n') {
+        d.line_number++;
+    }
     if ((d.buffer[d.i] == '#' 
         || d.i < d.scanned - 1 && d.buffer[d.i] == '/' && d.buffer[d.i + 1] == '/' 
         || d.i == 0 && d.buffer[d.i] == '/' && d.last_buffer_character == '/')
@@ -170,7 +172,7 @@ ExitCode ProcessDataComments(ProcessingData& d, bool& to_continue) {
     }
     
     if (d.i == 0 && d.last_buffer_character == '/' && d.buffer[d.i] != '/') {
-        // comment didn't start, so error
+        // comment (last if in fucntion) didn't start, so error
         std::cerr << "syntax error in " << d.line_number 
         << " line: / isn't comment" << std::endl;
         return ExitCode::kOtherError;
@@ -181,29 +183,27 @@ ExitCode ProcessDataComments(ProcessingData& d, bool& to_continue) {
             d.comment = false;
             d.reading_key = true;
         }
-        to_continue = 1;
+
     }
     else if (d.i == d.scanned - 1 && d.buffer[d.i] == '/') {
-        // start of new comment
+        // probably start of new comment in the buffer's end
+        // situation: ../|/ comment\n
         to_continue = 1;
     }
     return ExitCode::kSuccess;
 }
 
-ExitCode ReadDataKey(ProcessingData& d, bool& to_continue) {
-    to_continue = 0;
+ExitCode ReadDataKey(ProcessingData& d) {
     if (d.reading_key) {
+        // spaces or \n before key
         if ((d.buffer[d.i] == ' ' || d.buffer[d.i] == '\n') && d.key.length == 0) {
-            to_continue = 1;
             return ExitCode::kSuccess;
         };
-        // spaces before key
+        
         if (d.buffer[d.i] == ' ' || d.buffer[d.i] == '=') {
             // after - key end
             d.reading_key = false;
-            if (d.buffer[d.i] == ' ') d.looking_for_eq = true;
-            if (d.buffer[d.i] == '=') d.reading_value = true;
-            to_continue = 1;
+            d.looking_for_eq = true;
             return ExitCode::kSuccess;
         }
 
@@ -236,10 +236,9 @@ ExitCode LookForEqualence(ProcessingData& d, bool& to_continue) {
     return ExitCode::kSuccess;
 }
 
-ExitCode ReadDataValue(ProcessingData& d, bool& to_continue) {
+ExitCode ReadDataValue(ProcessingData& d) {
     if (d.reading_value) {
         if (d.buffer[d.i] == ' ' && d.value.length == 0) {
-            to_continue = 1;
             return ExitCode::kSuccess;
         }
         if (d.buffer[d.i] == ' ' && d.value.length || d.buffer[d.i] == '\n'
@@ -262,7 +261,6 @@ ExitCode ReadDataValue(ProcessingData& d, bool& to_continue) {
             ClearSchVector(d.key);
             ClearSchVector(d.value);
 
-            to_continue = 1;
             return ExitCode::kSuccess;
         }
         if (!IsSymbolAllowed(d.buffer[d.i])) {
@@ -294,21 +292,17 @@ ExitCode ReadData(std::ifstream& file,
 
     while (data.scanned = file.readsome(data.buffer, kBufferSize)) {
         for (data.i = 0; data.i < data.scanned; ++data.i) {
-            if (data.buffer[data.i] == '\n') {
-                data.line_number++;
-            }
-            bool to_continue = 0;
+            bool to_continue = false;
             ExitCode cooment_error = ProcessDataComments(data, to_continue);
             if (cooment_error != ExitCode::kSuccess) {
                 return cooment_error;
             }
             if (to_continue) continue;
-            
-            ExitCode reading_key_error = ReadDataKey(data, to_continue);
+
+            ExitCode reading_key_error = ReadDataKey(data);
             if (reading_key_error != ExitCode::kSuccess) {
                 return reading_key_error;
             }
-            if (to_continue) continue;
             
             ExitCode looking_for_eq_error = LookForEqualence(data, to_continue);
             if (looking_for_eq_error != ExitCode::kSuccess) {
@@ -316,12 +310,10 @@ ExitCode ReadData(std::ifstream& file,
             }
             if (to_continue) continue;
             
-
-            ExitCode reading_value_error = ReadDataValue(data, to_continue);
+            ExitCode reading_value_error = ReadDataValue(data);
             if (reading_key_error != ExitCode::kSuccess) {
                 return reading_key_error;
             } 
-            if (to_continue) continue;
 
            if (data.buffer[data.i] == '\n') {
                 data.reading_key = true;
