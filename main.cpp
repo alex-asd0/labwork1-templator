@@ -30,7 +30,7 @@ const char kAllowedCharacters[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNO" \
 
 
 // write string to char (in ParseArguments)
-void WriteFromStringToChar(char** s1, char* s2) {
+void GetSecondPartOfArgumentLine(char** s1, char* s2) {
     int i = 0;
     for (; i < std::strlen(*s1) && (*s1)[i] != '='; ++i) {}
 
@@ -59,19 +59,19 @@ ExitCode ParseArguments(int argc, char** argv,
             std::strstr(*argv, kArgumentNameTemplateShort)
             || std::strstr(*argv, kArgumentNameTemplateFull)
         ) {
-            WriteFromStringToChar(argv, template_path);
+            GetSecondPartOfArgumentLine(argv, template_path);
         }
         if (
             std::strstr(*argv, kArgumentNameDataShort)
             || std::strstr(*argv, kArgumentNameDataFull)
         ) {
-            WriteFromStringToChar(argv, data_path);
+            GetSecondPartOfArgumentLine(argv, data_path);
         }
         if (
             std::strstr(*argv, kArgumentNameOutputShort)
             || std::strstr(*argv, kArgumentNameOutputFull)
         ) {
-            WriteFromStringToChar(argv, output_path);
+            GetSecondPartOfArgumentLine(argv, output_path);
         }
     }
 
@@ -121,59 +121,149 @@ bool IsSymbolAllowed(char symbol) {
     return false;
 }
 
-// Parsing data from data file to char massive - 
-// key pos = 2 * n, value pos = 2 * n + 1
-ExitCode ProcessData(std::ifstream& data_file, int& key_value_number,
-    char (&key_value)[kMaxKeyValueNumber][kMaxLineLength]) {
+struct SimpleCharVector {
     char line[kMaxLineLength];
-    key_value_number = 0;
-    for (int i = 0; data_file.getline(line, kMaxLineLength, '\n'); ++i) {
-        if (std::strlen(line) == 0) continue; // empty line
-        int j = 0;
-        // skip spaces in the begining
-        for (;j < std::strlen(line) && line[j] == ' '; ++j) {}
+    int length = 0;
+};
+void WriteNewToSchVector(SimpleCharVector& vec, char character) {
+    vec.line[vec.length] = character;
+    vec.length++;
+}
+void ClearSchVector(SimpleCharVector& vec) {
+    for (int i = 0; i < kMaxLineLength; ++i) {
+        vec.line[i] = '\0';
+    }
+    vec.length = 0;
+}
 
-        // skip comments (# or //)
-        if (line[j] == '#' || line[j] == '/' && line[j + 1] == '/') {
-            continue;
-        }
-        // read KEY
-        for (int k = 0; 
-            j < std::strlen(line) && line[j] != '=' && line[j] != ' '; 
-            ++j, ++k) {
-            if (!IsSymbolAllowed(line[j])) {
-                std::cerr << "Incorrect symbol " << line[j] 
-                << " in line " << i + 1 << "HERE ERROR '" << line << '\n';
+void EquateCharArrays(char* from, size_t from_length, char* to) {
+    for (int i = 0; i < from_length; ++i) {
+        to[i] = from[i];
+    }
+    to[from_length] = '\0';
+}
+
+ExitCode ReadData(std::ifstream& file, 
+    char (&key_value)[kMaxKeyValueNumber][kMaxLineLength],
+    int& key_number) {
+    key_number = -1;
+
+    char buffer[kBufferSize];
+
+    bool reading_key = true;
+    bool looking_for_eq = false;
+    bool reading_value = false;
+    bool comment = false;
+
+    SimpleCharVector key, value;
+    int line_number = 1;
+    char last_buffer_character = '\0';
+    while (int scanned = file.readsome(buffer, kBufferSize)) {
+        for (int i = 0; i < scanned; ++i) {
+            if (buffer[i] == '\n') {
+                line_number++;
+            }
+            if ((buffer[i] == '#' 
+                || i < scanned - 1 && buffer[i] == '/' && buffer[i + 1] == '/' 
+                || i == 0 && buffer[i] == '/' && last_buffer_character == '/')
+            && key.length == 0 && value.length == 0 && !looking_for_eq) {
+                    comment = true;
+                    reading_key = false;
+            }
+            
+            if (i == 0 && last_buffer_character == '/' && buffer[i] != '/') {
+                // comment didn't start, 
+                std::cerr << "syntax error in " << line_number 
+                << " line: / isn't comment" << std::endl;
                 return ExitCode::kOtherError;
             }
-            key_value[2 * key_value_number][k] = line[j];
-            key_value[2 * key_value_number][k + 1] = '\0';
-        }
 
-        // skip spaces between KEY and =
-        for (; j < std::strlen(line) && line[j] == ' '; ++j) {}
-        j++;  // skip =
-        // skip spaces between = and VALUE
-        for (; j < std::strlen(line) && line[j] == ' '; ++j) {}
-        
-        // read VALUE
-        for (int k = 0; j < std::strlen(line) && line[j] != ' '; ++j, ++k) {
-            if (!IsSymbolAllowed(line[j])) {
-                std::cerr << "Incorrect symbol " << line[j] << " in line " 
-                << i + 1 << "HERE ERROR '" << line << '\n';
-                return ExitCode::kOtherError;
+            if (comment) {
+                if (buffer[i] == '\n') {
+                    comment = false;
+                    reading_key = true;
+                }
+                continue;
             }
-            key_value[2 * key_value_number + 1][k] = line[j];
-            key_value[2 * key_value_number + 1][k + 1] = '\0';
-        }
+            
+            else if (i == scanned - 1 && buffer[i] == '/') {
+                // start of new comment
+                continue;
+            }
+            
+            else if (reading_key) {
+                if ((buffer[i] == ' ' || buffer[i] == '\n')
+                && key.length == 0) continue;
+                // spaces before key
+                if (buffer[i] == ' ' || buffer[i] == '=') {
+                    // after - key end
+                    reading_key = false;
+                    if (buffer[i] == ' ') looking_for_eq = true;
+                    if (buffer[i] == '=') reading_value = true;
+                     continue;
+                }
 
-        if (std::strlen(key_value[2 * key_value_number]) == 0 
-        || std::strlen(key_value[2 * key_value_number + 1]) == 0) {
-            std::cerr << "There is no key or value in data file in " 
-            << i + 1 << " line" << '\n';
-            return ExitCode::kOtherError;
+                if (!IsSymbolAllowed(buffer[i])) {
+                    std::cerr << "Incorrect symbol " << buffer[i] 
+                    << " in " << line_number << " line" << '\n';
+                    return ExitCode::kOtherError;
+                }
+                WriteNewToSchVector(key, buffer[i]);
+            }
+
+            if (looking_for_eq) {
+                if (buffer[i] == '=') {
+                    looking_for_eq = false;
+                    reading_value = true;
+                    continue;
+                }
+                if (buffer[i] != ' ') {
+                    std::cerr << "syntax error in data file: character " << buffer[i] << " between key and =" 
+                    << " in " << line_number << " line" << '\n';
+                    return ExitCode::kOtherError;
+                }
+            }
+
+            else if (reading_value) {
+                if (buffer[i] == ' ' && value.length == 0) continue;
+                if (buffer[i] == ' ' && value.length || buffer[i] == '\n'
+                || i == scanned - 1 && scanned < kBufferSize) {
+                    reading_value = false;
+                    if (buffer[i] == '\n') reading_key = true;
+                    if (buffer[i] != ' ' && buffer[i] != '\n') {
+                        if (!IsSymbolAllowed(buffer[i])) {
+                            std::cerr << "Incorrect symbol " << buffer[i] 
+                            << " in line " << line_number << '\n';
+                            return ExitCode::kOtherError;
+                        }
+                        WriteNewToSchVector(value, buffer[i]);
+                    }
+                    key_number++;
+
+                    EquateCharArrays(key.line, key.length, key_value[key_number * 2]);
+                    EquateCharArrays(value.line, value.length, key_value[key_number * 2 + 1]);
+
+                    ClearSchVector(key);
+                    ClearSchVector(value);
+                    continue;
+                }
+                if (!IsSymbolAllowed(buffer[i])) {
+                    std::cerr << "Incorrect symbol " << buffer[i] 
+                    << " in " << line_number << " line" << std::endl;
+                    return ExitCode::kOtherError;
+                }
+                WriteNewToSchVector(value, buffer[i]);
+            }
+
+           if (buffer[i] == '\n') {
+                reading_key = true;
+            }
         }
-        key_value_number++;
+        last_buffer_character = buffer[scanned - 1];
+    }
+    if (key.length || value.length) {
+        std::cerr << "Not finished data: key or value not ended (saved)";
+        return ExitCode::kOtherError;
     }
     return ExitCode::kSuccess;
 }
@@ -194,14 +284,14 @@ void OutputCharacters(std::ofstream& out, const char* line) {
 }
 
 // find key from key_value massive and print it
-ExitCode FindKey(std::ofstream& out, char* key, int key_value_num,
+ExitCode FindKey(std::ofstream& out, char* key, int key_num,
     const char (&key_value)[kMaxKeyValueNumber][kMaxLineLength]) {
     if (std::strlen(key) == 0) {
         std::cerr << "empty key\n";
         return ExitCode::kTemplateSyntaxError;
     }
 
-    for (int j = key_value_num * 2 - 2; j >= 0; j -= 2) {
+    for (int j = key_num * 2; j >= 0; j -= 2) {
         if (std::strcmp(key_value[j], key) == 0) {
             OutputCharacters(out, key_value[j + 1]);
             return ExitCode::kSuccess;
@@ -405,14 +495,15 @@ int main(int argc, char** argv){
     }
 
     char key_value[kMaxKeyValueNumber][kMaxLineLength];
-    int key_value_number = 0;
-    ExitCode process_data_code = ProcessData(data_file, key_value_number, key_value);
+    int key_number = 0;
+    ExitCode process_data_code = ReadData(data_file, key_value, key_number);
     if (process_data_code != ExitCode::kSuccess) {
+        std::cerr << "ERROR during reading data file\n";
         return static_cast<int>(process_data_code);
     }
 
     ExitCode process_template_code = ReadKeyTemplate(template_file, output_file, 
-        key_value_number, key_value);
+        key_number, key_value);
     if (process_template_code != ExitCode::kSuccess) {
         return static_cast<int>(process_template_code);
     }
