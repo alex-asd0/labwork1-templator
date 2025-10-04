@@ -5,7 +5,7 @@
 // errors code
 enum class ExitCode {
     kSuccess = 1,
-    kNonExestingKeyInTemplate,
+    kNonExistingKeyInTemplate,
     kArgumentConsoleError,
     kIoError,
     kTemplateSyntaxError,
@@ -49,7 +49,7 @@ ExitCode ParseArguments(int argc, char** argv,
         std::cerr << "not enough arguments" << '\n';
         return ExitCode::kArgumentConsoleError;
     }
-    // end strings, becauese sometimes show strings not empty
+    // end strings, because sometimes show strings not empty
     template_path[0] = '\0';
     data_path[0] = '\0';
     output_path[0] = '\0';
@@ -143,7 +143,7 @@ void EquateCharArrays(char* from, size_t from_length, char* to) {
     to[from_length] = '\0';
 }
 
-// big sructure of all data in ReadData
+// big structure of all data in ReadData
 struct ProcessingData {
     char buffer[kBufferSize];
     bool comment = false;
@@ -174,7 +174,7 @@ ExitCode ProcessDataComments(ProcessingData& d, bool& to_continue) {
     }
     
     if (d.i == 0 && d.last_buffer_character == '/' && d.buffer[d.i] != '/') {
-        // comment (last if in fucntion) didn't start, so error
+        // comment (last if in function) didn't start, so error
         std::cerr << "syntax error in " << d.line_number 
         << " line: / isn't comment" << std::endl;
         return ExitCode::kOtherError;
@@ -220,7 +220,7 @@ ExitCode ReadDataKey(ProcessingData& d) {
     return ExitCode::kSuccess;
 }
 
-ExitCode LookForEqualence(ProcessingData& d, bool& to_continue) {
+ExitCode LookForEquals(ProcessingData& d, bool& to_continue) {
     to_continue = 0;
     if (d.buffer[d.i] == '=') {
         d.looking_for_eq = false;
@@ -298,9 +298,9 @@ ExitCode ReadData(std::ifstream& file,
     while (data.scanned = file.readsome(data.buffer, kBufferSize)) {
         for (data.i = 0; data.i < data.scanned; ++data.i) {
             bool to_continue = false;
-            ExitCode cooment_error = ProcessDataComments(data, to_continue);
-            if (cooment_error != ExitCode::kSuccess) {
-                return cooment_error;
+            ExitCode comment_error = ProcessDataComments(data, to_continue);
+            if (comment_error != ExitCode::kSuccess) {
+                return comment_error;
             }
             if (to_continue) continue;
 
@@ -312,7 +312,7 @@ ExitCode ReadData(std::ifstream& file,
             }
             
             if (data.looking_for_eq) {
-                ExitCode looking_for_eq_error = LookForEqualence(data, to_continue);
+                ExitCode looking_for_eq_error = LookForEquals(data, to_continue);
                 if (looking_for_eq_error != ExitCode::kSuccess) {
                     return looking_for_eq_error;
                 }
@@ -369,7 +369,7 @@ ExitCode FindKey(std::ofstream& out, char* key, int key_num,
         }
     }
     std::cerr << "non existing key " << key << " in template\n";
-    return ExitCode::kNonExestingKeyInTemplate;
+    return ExitCode::kNonExistingKeyInTemplate;
 }
 
 // structure of all template data in ReadTemplate
@@ -501,7 +501,7 @@ ExitCode ReadScopesContaining(TemplateData& d, bool& to_continue) {
         if (!IsSymbolAllowed(d.buffer[d.i])) {
             std::cerr << "Incorrect symbol " << d.buffer[d.i] 
             << " in template" << "\n";
-            return ExitCode::kNonExestingKeyInTemplate;
+            return ExitCode::kNonExistingKeyInTemplate;
         }
         WriteNewToSchVector(d.key, d.buffer[d.i]);
     }
@@ -554,7 +554,7 @@ ExitCode ReadTemplate(
         data.two_last_buffer_symbols[0] = data.buffer[data.scanned - 2];
         data.two_last_buffer_symbols[1] = data.buffer[data.scanned - 1];
     }
-    if (data.two_last_buffer_symbols == "{{") {
+    if (std::strcmp(data.two_last_buffer_symbols, "{{") == 0) {
         std::cerr << "{{ in file's end";
         return ExitCode::kTemplateSyntaxError;
     }
