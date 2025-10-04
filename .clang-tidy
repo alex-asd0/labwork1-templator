@@ -1,0 +1,18 @@
+Checks: '-*,
+          bugprone-misplaced-widening-cast,
+          bugprone-redundant-branch-condition,
+          bugprone-suspicious-include,
+          llvm-namespace-comment,
+          misc-header-include-cycle,
+          misc-include-cleaner,
+          readability-delete-null-pointer,
+          readability-identifier-naming,
+          readability-misleading-indentation,
+          readability-redundant-control-flow,
+          readability-static-accessed-through-instance,'
+CheckOptions:
+    - key: bugprone-argument-comment.StrictMode
+      value: 1
+    - key: bugprone-exception-escape.FunctionsThatShouldNotThrow
+      value: WinMain,SDL_main
+FormatStyle: 'file'

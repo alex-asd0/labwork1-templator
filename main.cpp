@@ -49,7 +49,7 @@ ExitCode ParseArguments(int argc, char** argv,
         std::cerr << "not enough arguments" << '\n';
         return ExitCode::kArgumentConsoleError;
     }
-    // end strings, becauese sometimes show strings not empty
+    // end strings, because sometimes show strings not empty
     template_path[0] = '\0';
     data_path[0] = '\0';
     output_path[0] = '\0';
