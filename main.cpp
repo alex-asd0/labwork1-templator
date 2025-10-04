@@ -239,6 +239,16 @@ ExitCode LookForEquals(ProcessingData& d, bool& to_continue) {
     return ExitCode::kSuccess;
 }
 
+int FindDuplicatingKeys(ProcessingData& d) {
+    for (int i = 0; i <= d.key_number; ++i) {
+        if (std::strcmp(d.key_value[i * 2], d.key.line) == 0) {
+            return i;
+        }
+    }
+    d.key_number++;
+    return d.key_number;
+}
+
 ExitCode ReadDataValue(ProcessingData& d) {
     if (d.buffer[d.i] == ' ' && d.value.length == 0) {
         return ExitCode::kSuccess;
@@ -256,12 +266,13 @@ ExitCode ReadDataValue(ProcessingData& d) {
             }
             WriteNewToSchVector(d.value, d.buffer[d.i]);
         }
-        d.key_number++;
+
+        int key_index = FindDuplicatingKeys(d);
 
         EquateCharArrays(d.key.line, d.key.length, 
-            d.key_value[d.key_number * 2]);
+            d.key_value[key_index * 2]);
         EquateCharArrays(d.value.line, d.value.length, 
-            d.key_value[d.key_number * 2 + 1]);
+            d.key_value[key_index * 2 + 1]);
 
         ClearSchVector(d.key);
         ClearSchVector(d.value);
