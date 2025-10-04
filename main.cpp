@@ -83,20 +83,25 @@ ExitCode ParseArguments(int argc, char** argv,
     return ExitCode::kSuccess;
 }
 
+
+struct Files {
+    std::ifstream template_file;
+    std::ofstream output;
+    std::ifstream data;
+};
 // try to open files
 ExitCode OpenFiles(
-    std::ifstream& template_file, 
-    std::ifstream& data_file, std::ofstream& output_file,
+    Files& files,
     const char* template_path, const char* data_path, const char* output_path
     ) {
-    template_file.open(template_path);
-    if (!template_file.is_open()) {
+    files.template_file.open(template_path);
+    if (!files.template_file.is_open()) {
         std::cerr << "Can't open template file: " << template_path << '\n';
         return ExitCode::kIoError;
     }
 
-    data_file.open(data_path);
-    if (!data_file.is_open()) {
+    files.data.open(data_path);
+    if (!files.data.is_open()) {
         std::cerr << "Can't open data file: " << data_path << '\n';
         return ExitCode::kIoError;
     }
@@ -104,8 +109,8 @@ ExitCode OpenFiles(
     if (std::strlen(output_path) == 0) {
         return ExitCode::kSuccess;
     }
-    output_file.open(output_path);
-    if (!output_file.is_open()) {
+    files.output.open(output_path);
+    if (!files.output.is_open()) {
         std::cerr << "Can't open output file: " << output_path << '\n';
         return ExitCode::kIoError;
     }
@@ -572,6 +577,17 @@ ExitCode ReadTemplate(
     return ExitCode::kSuccess;
 }
 
+void CloseFiles(Files& files) {
+    if (files.template_file.is_open()) {
+        files.template_file.close();
+    }
+    if (files.data.is_open()) {
+        files.data.close();
+    }
+    if (files.output.is_open()) {
+        files.output.close();
+    }
+}
 
 int main(int argc, char** argv){
     char template_path[kMaxFilePathLength];
@@ -585,32 +601,33 @@ int main(int argc, char** argv){
         return static_cast<int>(argument_process_code);
     }
 
-	std::ifstream template_file, data_file;
-    std::ofstream output_file;
-
+    Files files;
     ExitCode files_open_code = OpenFiles(
-        template_file, data_file, output_file,
+        files,
         template_path, data_path, output_path
     );
     if (files_open_code != ExitCode::kSuccess) {
+        CloseFiles(files);
         return static_cast<int>(files_open_code);
     }
 
     char key_value[kMaxKeyValueNumber][kMaxLineLength];
     int key_number = 0;
-    ExitCode process_data_code = ReadData(data_file, key_value, key_number);
+    ExitCode process_data_code = ReadData(files.data, key_value, key_number);
     if (process_data_code != ExitCode::kSuccess) {
         std::cerr << "ERROR during reading data file\n";
+        CloseFiles(files);
         return static_cast<int>(process_data_code);
     }
 
-    ExitCode process_template_code = ReadTemplate(template_file, output_file, 
+    ExitCode process_template_code = ReadTemplate(
+        files.template_file, files.output, 
         key_number, key_value);
     if (process_template_code != ExitCode::kSuccess) {
+        CloseFiles(files);
         return static_cast<int>(process_template_code);
     }
 
-    template_file.close();
-    data_file.close();
+    CloseFiles(files);
     return 0;
 }
