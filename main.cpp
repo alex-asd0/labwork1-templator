@@ -500,7 +500,7 @@ ExitCode ReadScopesContaining(TemplateData& d, bool& to_continue) {
         d.reading_key = true;
         if (!IsSymbolAllowed(d.buffer[d.i])) {
             std::cerr << "Incorrect symbol " << d.buffer[d.i] 
-            << " in template, line:" << d.buffer << "|\n";
+            << " in template" << "\n";
             return ExitCode::kNonExestingKeyInTemplate;
         }
         WriteNewToSchVector(d.key, d.buffer[d.i]);

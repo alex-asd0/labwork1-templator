@@ -1,2 +1,2 @@
 Hello, {{user    }}!
-Welcome to {{ university }}.
+Welcome to {{}} {{ university }}.
