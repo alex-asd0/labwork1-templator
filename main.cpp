@@ -16,7 +16,7 @@ enum class ExitCode {
 const size_t kBufferSize = 512;
 const size_t kMaxLineLength = 100 + 1;
 const size_t kMaxFilePathLength = 260 + 1;
-const size_t kMaxKeyValueNumber = 1024 * 2;
+const size_t kMaxKeyValueNumber = 1024;
 // terminal arguments names
 const char kArgumentNameTemplateShort[] = "-t";
 const char kArgumentNameTemplateFull[] = "--template";
@@ -28,6 +28,11 @@ const char kArgumentNameDataFull[] = "--data";
 const char kAllowedCharacters[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNO" \
 "PQRSTUVWXYZ0123456789_";
 
+struct KeyValue {
+    char keys[kMaxKeyValueNumber][kMaxLineLength];
+    char values[kMaxKeyValueNumber][kMaxLineLength];
+    int key_num = -1;
+};
 
 struct Files {
     std::ifstream data;
@@ -155,8 +160,7 @@ struct ProcessingData {
     bool comment = false;
     int i = 0;
     SimpleCharVector key;
-    int& key_number;
-    char (&key_value)[kMaxKeyValueNumber][kMaxLineLength];
+    KeyValue& key_value;
     char last_buffer_character = '\0';
     int line_number = 1;
     bool looking_for_eq = false; 
@@ -246,13 +250,13 @@ ExitCode LookForEquals(ProcessingData& d, bool& to_continue) {
 }
 
 int FindDuplicatingKeys(ProcessingData& d) {
-    for (int i = 0; i <= d.key_number; ++i) {
-        if (std::strcmp(d.key_value[i * 2], d.key.line) == 0) {
+    for (int i = 0; i <= d.key_value.key_num; ++i) {
+        if (std::strcmp(d.key_value.keys[i], d.key.line) == 0) {
             return i;
         }
     }
-    d.key_number++;
-    return d.key_number;
+    d.key_value.key_num++;
+    return d.key_value.key_num;
 }
 
 ExitCode ReadDataValue(ProcessingData& d) {
@@ -275,10 +279,9 @@ ExitCode ReadDataValue(ProcessingData& d) {
 
         int key_index = FindDuplicatingKeys(d);
 
-        EquateCharArrays(d.key.line, d.key.length, 
-            d.key_value[key_index * 2]);
+        EquateCharArrays(d.key.line, d.key.length, d.key_value.keys[key_index]);
         EquateCharArrays(d.value.line, d.value.length, 
-            d.key_value[key_index * 2 + 1]);
+            d.key_value.values[key_index]);
 
         ClearSchVector(d.key);
         ClearSchVector(d.value);
@@ -295,22 +298,14 @@ ExitCode ReadDataValue(ProcessingData& d) {
     return ExitCode::kSuccess;
 }
 
-ProcessingData InitializeDataStructure(
-    char (&key_value)[kMaxKeyValueNumber][kMaxLineLength],
-    int& key_number
-) {
+ProcessingData InitializeDataStructure(KeyValue& key_value) {
     return {
-        .key_number = key_number,
         .key_value = key_value,
     };
 }
 
-ExitCode ReadData(std::ifstream& file, 
-    char (&key_value)[kMaxKeyValueNumber][kMaxLineLength],
-    int& key_number) {
-    key_number = -1;
-
-    ProcessingData data = InitializeDataStructure(key_value, key_number);
+ExitCode ReadData(std::ifstream& file, KeyValue& key_value) {
+    ProcessingData data = InitializeDataStructure(key_value);
 
     while ((data.scanned = file.readsome(data.buffer, kBufferSize))) {
         for (data.i = 0; data.i < data.scanned; ++data.i) {
@@ -372,16 +367,15 @@ void OutputCharacters(std::ofstream& out, const char* line) {
 }
 
 // find key from key_value and print it
-ExitCode FindKey(std::ofstream& out, char* key, int key_num,
-    const char (&key_value)[kMaxKeyValueNumber][kMaxLineLength]) {
+ExitCode FindKey(std::ofstream& out, char* key, KeyValue& key_value) {
     if (std::strlen(key) == 0) {
         std::cerr << "empty key\n";
         return ExitCode::kTemplateSyntaxError;
     }
 
-    for (int j = 0; j <= key_num * 2; j += 2) {
-        if (std::strcmp(key_value[j], key) == 0) {
-            OutputCharacters(out, key_value[j + 1]);
+    for (int j = 0; j <= key_value.key_num; ++j) {
+        if (std::strcmp(key_value.keys[j], key) == 0) {
+            OutputCharacters(out, key_value.values[j]);
             return ExitCode::kSuccess;
         }
     }
@@ -395,8 +389,7 @@ struct TemplateData {
     bool closing_scopes = false; // signal, we find }, next must be }
     int i = 0;
     SimpleCharVector key;
-    const int key_number;
-    const char (&key_value)[kMaxKeyValueNumber][kMaxLineLength];
+    KeyValue& key_value;
     std::ofstream& out;
     bool reading_key = false;
     bool reading_scopes = false;  // includeing key
@@ -417,8 +410,7 @@ ExitCode CloseScopesTemplate(TemplateData& d, bool& to_continue) {
         // ready key
     
         // find key and print it
-        ExitCode find_key_error = FindKey(d.out, d.key.line,
-            d.key_number, d.key_value);
+        ExitCode find_key_error = FindKey(d.out, d.key.line, d.key_value);
 
         if (find_key_error != ExitCode::kSuccess) {
             return find_key_error;
@@ -446,13 +438,9 @@ ExitCode CloseScopesTemplate(TemplateData& d, bool& to_continue) {
 }
 
 ExitCode OpenScopesTemplate(TemplateData& d) {
-    /* scopes variants
-        {{_
-        _{{_
-    */
     // find first {
     // if we catch { it's not buffer's end because we catch it above
-    // if w catch { in i + 1 it's not end too
+    // if we catch { in i + 1 it's not end too
     if (
         d.i == 0 && d.buffer[d.i] == '{' 
         && d.two_last_buffer_symbols[1] == '{' && d.buffer[d.i + 1] != '{'
@@ -526,21 +514,18 @@ ExitCode ReadScopesContaining(TemplateData& d, bool& to_continue) {
 }
 
 TemplateData InitializeTemplateDataStructure(
-    std::ofstream& out, const int key_number, 
-    const char (&key_value)[kMaxKeyValueNumber][kMaxLineLength]
+    std::ofstream& out, KeyValue& key_value
 ) {
     return {
-        .key_number = key_number,
         .key_value = key_value,
         .out = out
     };
 }
 
 ExitCode ReadTemplate(
-    std::ifstream& file, std::ofstream& out, const int key_number,
-    const char (&key_value)[kMaxKeyValueNumber][kMaxLineLength]) {
+    std::ifstream& file, std::ofstream& out, KeyValue& key_value) {
     TemplateData data = InitializeTemplateDataStructure(
-        out, key_number, key_value
+        out, key_value
     );
 
     while ((data.scanned = file.readsome(data.buffer, kBufferSize))) {
@@ -605,9 +590,8 @@ int main(int argc, char** argv){
         return static_cast<int>(files_open_code);
     }
 
-    char key_value[kMaxKeyValueNumber][kMaxLineLength];
-    int key_number = 0;
-    ExitCode process_data_code = ReadData(files.data, key_value, key_number);
+    KeyValue key_value;
+    ExitCode process_data_code = ReadData(files.data, key_value);
     if (process_data_code != ExitCode::kSuccess) {
         std::cerr << "ERROR during reading data file\n";
         CloseFiles(files);
@@ -615,8 +599,7 @@ int main(int argc, char** argv){
     }
 
     ExitCode process_template_code = ReadTemplate(
-        files.template_file, files.output, 
-        key_number, key_value);
+        files.template_file, files.output, key_value);
     if (process_template_code != ExitCode::kSuccess) {
         CloseFiles(files);
         return static_cast<int>(process_template_code);
