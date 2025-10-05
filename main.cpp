@@ -4,7 +4,7 @@
 
 // errors code
 enum class ExitCode {
-    kSuccess = 1,
+    kSuccess = 0,
     kNonExistingKeyInTemplate,
     kArgumentConsoleError,
     kIoError,
@@ -29,6 +29,15 @@ const char kAllowedCharacters[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNO" \
 "PQRSTUVWXYZ0123456789_";
 
 
+struct Files {
+    std::ifstream data;
+    char data_path[kMaxFilePathLength];
+    std::ofstream output;
+    char output_path[kMaxFilePathLength];
+    std::ifstream template_file;
+    char template_path[kMaxFilePathLength];
+};
+
 // write string to char (in ParseArguments)
 void GetSecondPartOfArgumentLine(char** s1, char* s2) {
     int i = 0;
@@ -43,75 +52,67 @@ void GetSecondPartOfArgumentLine(char** s1, char* s2) {
 }
 
 // parse arguments from terminal
-ExitCode ParseArguments(int argc, char** argv,
-     char* template_path, char* data_path, char* output_path) {
+ExitCode ParseArguments(int argc, char** argv, Files& files) {
     if (argc < 3) {
         std::cerr << "not enough arguments" << '\n';
         return ExitCode::kArgumentConsoleError;
     }
     // end strings, because sometimes show strings not empty
-    template_path[0] = '\0';
-    data_path[0] = '\0';
-    output_path[0] = '\0';
+    files.template_path[0] = '\0';
+    files.data_path[0] = '\0';
+    files.output_path[0] = '\0';
     for (int i = 1; i < argc; ++i) {
         argv++;
         if (
             std::strstr(*argv, kArgumentNameTemplateShort)
             || std::strstr(*argv, kArgumentNameTemplateFull)
         ) {
-            GetSecondPartOfArgumentLine(argv, template_path);
+            GetSecondPartOfArgumentLine(argv, files.template_path);
         }
         if (
             std::strstr(*argv, kArgumentNameDataShort)
             || std::strstr(*argv, kArgumentNameDataFull)
         ) {
-            GetSecondPartOfArgumentLine(argv, data_path);
+            GetSecondPartOfArgumentLine(argv, files.data_path);
         }
         if (
             std::strstr(*argv, kArgumentNameOutputShort)
             || std::strstr(*argv, kArgumentNameOutputFull)
         ) {
-            GetSecondPartOfArgumentLine(argv, output_path);
+            GetSecondPartOfArgumentLine(argv, files.output_path);
         }
     }
 
-    if (std::strlen(template_path) == 0 || std::strlen(data_path) == 0) {
-        std::cerr << "Not all required arguments: no template path or data"
+    if (std::strlen(files.template_path) == 0 
+    || std::strlen(files.data_path) == 0) {
+        std::cerr << "Not all required arguments: no template or data path"
         << " path" << '\n';
         return ExitCode::kArgumentConsoleError;
     }
     return ExitCode::kSuccess;
 }
 
-
-struct Files {
-    std::ifstream template_file;
-    std::ofstream output;
-    std::ifstream data;
-};
 // try to open files
-ExitCode OpenFiles(
-    Files& files,
-    const char* template_path, const char* data_path, const char* output_path
-    ) {
-    files.template_file.open(template_path);
+ExitCode OpenFiles(Files& files) {
+    files.template_file.open(files.template_path);
     if (!files.template_file.is_open()) {
-        std::cerr << "Can't open template file: " << template_path << '\n';
+        std::cerr << "Can't open template file: " << files.template_path 
+        << '\n';
         return ExitCode::kIoError;
     }
 
-    files.data.open(data_path);
+    files.data.open(files.data_path);
     if (!files.data.is_open()) {
-        std::cerr << "Can't open data file: " << data_path << '\n';
+        std::cerr << "Can't open data file: " << files.data_path << '\n';
         return ExitCode::kIoError;
     }
 
-    if (std::strlen(output_path) == 0) {
+    if (std::strlen(files.output_path) == 0) {
         return ExitCode::kSuccess;
     }
-    files.output.open(output_path);
+    files.output.open(files.output_path);
     if (!files.output.is_open()) {
-        std::cerr << "Can't open output file: " << output_path << '\n';
+        std::cerr << "Can't open output file: " << files.output_path << '\n';
         return ExitCode::kIoError;
     }
     return ExitCode::kSuccess;
@@ -311,7 +312,7 @@ ExitCode ReadData(std::ifstream& file,
 
     ProcessingData data = InitializeDataStructure(key_value, key_number);
 
-    while (data.scanned = file.readsome(data.buffer, kBufferSize)) {
+    while ((data.scanned = file.readsome(data.buffer, kBufferSize))) {
         for (data.i = 0; data.i < data.scanned; ++data.i) {
             bool to_continue = false;
             ExitCode comment_error = ProcessDataComments(data, to_continue);
@@ -370,7 +371,7 @@ void OutputCharacters(std::ofstream& out, const char* line) {
     }
 }
 
-// find key from key_value massive and print it
+// find key from key_value and print it
 ExitCode FindKey(std::ofstream& out, char* key, int key_num,
     const char (&key_value)[kMaxKeyValueNumber][kMaxLineLength]) {
     if (std::strlen(key) == 0) {
@@ -378,7 +379,7 @@ ExitCode FindKey(std::ofstream& out, char* key, int key_num,
         return ExitCode::kTemplateSyntaxError;
     }
 
-    for (int j = key_num * 2; j >= 0; j -= 2) {
+    for (int j = 0; j <= key_num * 2; j += 2) {
         if (std::strcmp(key_value[j], key) == 0) {
             OutputCharacters(out, key_value[j + 1]);
             return ExitCode::kSuccess;
@@ -542,7 +543,7 @@ ExitCode ReadTemplate(
         out, key_number, key_value
     );
 
-    while (data.scanned = file.readsome(data.buffer, kBufferSize)) {
+    while ((data.scanned = file.readsome(data.buffer, kBufferSize))) {
         for (data.i = 0; data.i < data.scanned; ++data.i) {
             bool to_continue = 0;
             ExitCode closing_scopes_code = CloseScopesTemplate(data, to_continue);
@@ -590,22 +591,15 @@ void CloseFiles(Files& files) {
 }
 
 int main(int argc, char** argv){
-    char template_path[kMaxFilePathLength];
-    char data_path[kMaxFilePathLength];
-    char output_path[kMaxFilePathLength];
-
+    Files files;
     ExitCode argument_process_code = ParseArguments(
-        argc, argv, template_path, data_path, output_path
+        argc, argv, files
     );
     if (argument_process_code != ExitCode::kSuccess) {
         return static_cast<int>(argument_process_code);
     }
 
-    Files files;
-    ExitCode files_open_code = OpenFiles(
-        files,
-        template_path, data_path, output_path
-    );
+    ExitCode files_open_code = OpenFiles(files);
     if (files_open_code != ExitCode::kSuccess) {
         CloseFiles(files);
         return static_cast<int>(files_open_code);
@@ -629,5 +623,5 @@ int main(int argc, char** argv){
     }
 
     CloseFiles(files);
-    return 0;
+    return static_cast<int>(ExitCode::kSuccess);
 }
