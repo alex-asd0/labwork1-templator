@@ -59,7 +59,7 @@ void GetSecondPartOfArgumentLine(char** s1, char* s2) {
 // parse arguments from terminal
 ExitCode ParseArguments(int argc, char** argv, Files& files) {
     if (argc < 3) {
-        std::cerr << "not enough arguments" << '\n';
+        std::cerr << "not enough arguments: " << argc - 1 << " of 2";
         return ExitCode::kArgumentConsoleError;
     }
     // end strings, because sometimes show strings not empty
@@ -90,8 +90,7 @@ ExitCode ParseArguments(int argc, char** argv, Files& files) {
 
     if (std::strlen(files.template_path) == 0 
     || std::strlen(files.data_path) == 0) {
-        std::cerr << "Not all required arguments: no template or data path"
-        << " path" << '\n';
+        std::cerr << "Not all required arguments: no template or data path";
         return ExitCode::kArgumentConsoleError;
     }
     return ExitCode::kSuccess;
@@ -101,14 +100,13 @@ ExitCode ParseArguments(int argc, char** argv, Files& files) {
 ExitCode OpenFiles(Files& files) {
     files.template_file.open(files.template_path);
     if (!files.template_file.is_open()) {
-        std::cerr << "Can't open template file: " << files.template_path 
-        << '\n';
+        std::cerr << "Can't open template file: " << files.template_path;
         return ExitCode::kIoError;
     }
 
     files.data.open(files.data_path);
     if (!files.data.is_open()) {
-        std::cerr << "Can't open data file: " << files.data_path << '\n';
+        std::cerr << "Can't open data file: " << files.data_path;
         return ExitCode::kIoError;
     }
 
@@ -117,7 +115,7 @@ ExitCode OpenFiles(Files& files) {
     }
     files.output.open(files.output_path);
     if (!files.output.is_open()) {
-        std::cerr << "Can't open output file: " << files.output_path << '\n';
+        std::cerr << "Can't open output file: " << files.output_path;
         return ExitCode::kIoError;
     }
     return ExitCode::kSuccess;
@@ -185,8 +183,7 @@ ExitCode ProcessDataComments(ProcessingData& d, bool& to_continue) {
     
     if (d.i == 0 && d.last_buffer_character == '/' && d.buffer[d.i] != '/') {
         // comment (last if in function) didn't start, so error
-        std::cerr << "syntax error in " << d.line_number 
-        << " line: / isn't comment" << std::endl;
+        std::cerr << "syntax error / isn't comment in " << d.line_number;
         return ExitCode::kOtherError;
     }
 
@@ -222,7 +219,7 @@ ExitCode ReadDataKey(ProcessingData& d) {
 
     if (!IsSymbolAllowed(d.buffer[d.i])) {
         std::cerr << "Incorrect symbol " << d.buffer[d.i] 
-        << " in " << d.line_number << " line" << '\n';
+        << " in " << d.line_number;
         return ExitCode::kOtherError;
     }
     WriteNewToSchVector(d.key, d.buffer[d.i]);
@@ -241,8 +238,7 @@ ExitCode LookForEquals(ProcessingData& d, bool& to_continue) {
     }
     if (d.buffer[d.i] != ' ') {
         std::cerr << "syntax error in data file: character " 
-        << d.buffer[d.i] << " between key and =" 
-        << " in " << d.line_number << " line" << '\n';
+        << d.buffer[d.i] << " between key and ="  << " in " << d.line_number;
 
         return ExitCode::kOtherError;
     }
@@ -271,7 +267,7 @@ ExitCode ReadDataValue(ProcessingData& d) {
         if (d.buffer[d.i] != ' ' && d.buffer[d.i] != '\n') {
             if (!IsSymbolAllowed(d.buffer[d.i])) {
                 std::cerr << "Incorrect symbol " << d.buffer[d.i] 
-                << " in line " << d.line_number << '\n';
+                << " in " << d.line_number;
                 return ExitCode::kOtherError;
             }
             WriteNewToSchVector(d.value, d.buffer[d.i]);
@@ -290,7 +286,7 @@ ExitCode ReadDataValue(ProcessingData& d) {
     }
     if (!IsSymbolAllowed(d.buffer[d.i])) {
         std::cerr << "Incorrect symbol " << d.buffer[d.i] 
-        << " in " << d.line_number << " line" << std::endl;
+        << " in " << d.line_number;
         return ExitCode::kOtherError;
     }
     WriteNewToSchVector(d.value, d.buffer[d.i]);
@@ -345,7 +341,8 @@ ExitCode ReadData(std::ifstream& file, KeyValue& key_value) {
         data.last_buffer_character = data.buffer[data.scanned - 1];
     }
     if (data.key.length || data.value.length) {
-        std::cerr << "Not finished data: key or value not ended (saved)";
+        std::cerr << "Not finished data: key or value not ended (saved) in " 
+        << data.line_number;
         return ExitCode::kOtherError;
     }
     return ExitCode::kSuccess;
@@ -369,7 +366,7 @@ void OutputCharacters(std::ofstream& out, const char* line) {
 // find key from key_value and print it
 ExitCode FindKey(std::ofstream& out, char* key, KeyValue& key_value) {
     if (std::strlen(key) == 0) {
-        std::cerr << "empty key\n";
+        std::cerr << "empty key";
         return ExitCode::kTemplateSyntaxError;
     }
 
@@ -379,7 +376,7 @@ ExitCode FindKey(std::ofstream& out, char* key, KeyValue& key_value) {
             return ExitCode::kSuccess;
         }
     }
-    std::cerr << "non existing key " << key << " in template\n";
+    std::cerr << "non existing key " << key << " in template";
     return ExitCode::kNonExistingKeyInTemplate;
 }
 
@@ -390,6 +387,7 @@ struct TemplateData {
     int i = 0;
     SimpleCharVector key;
     KeyValue& key_value;
+    int line_number = 1;
     std::ofstream& out;
     bool reading_key = false;
     bool reading_scopes = false;  // includeing key
@@ -413,6 +411,7 @@ ExitCode CloseScopesTemplate(TemplateData& d, bool& to_continue) {
         ExitCode find_key_error = FindKey(d.out, d.key.line, d.key_value);
 
         if (find_key_error != ExitCode::kSuccess) {
+            std::cerr << " in " << d.line_number;
             return find_key_error;
         }
 
@@ -421,7 +420,8 @@ ExitCode CloseScopesTemplate(TemplateData& d, bool& to_continue) {
         return ExitCode::kSuccess;
     }
     if (d.closing_scopes) {
-        std::cerr << "} isn't closing variable";
+        std::cerr << "one closing scope } isn't closing variable }} "
+        << "in " << d.line_number;
         return ExitCode::kTemplateSyntaxError;
     }
 
@@ -456,7 +456,9 @@ ExitCode OpenScopesTemplate(TemplateData& d) {
     else if (d.i == 0 && d.buffer[d.i] != '{' 
         && std::strcmp(d.two_last_buffer_symbols, "{{") == 0) {
         if (d.reading_scopes) {
-            std::cerr << "syntax";
+            std::cerr << "try to open {{ in openned scopes, now we are"
+            << " reading scopes containing, no more scopes in " 
+            << d.line_number;
             return ExitCode::kTemplateSyntaxError;
         }
         d.reading_scopes = true;
@@ -478,7 +480,8 @@ ExitCode OpenScopesTemplate(TemplateData& d) {
     if (d.buffer[d.i] == '{' && d.buffer[d.i + 1] == '{' 
         && d.buffer[d.i + 2] != '{') {
         if (d.reading_scopes) {
-            std::cerr << "syntax";
+            std::cerr << "try to open {{ in openned scopes, now we are "
+            << "reading scopes containing, no more scopes in " << d.line_number;
             return ExitCode::kTemplateSyntaxError;
         }
         d.reading_scopes = true;
@@ -499,13 +502,14 @@ ExitCode ReadScopesContaining(TemplateData& d, bool& to_continue) {
         }
         // stopped reading but get symbol
         if (!d.reading_key && d.key.length) {
-            std::cerr << "syntax";
+            std::cerr << "key is ended, but get symbol not space "
+            << "or closing scope in " << d.line_number;
             return ExitCode::kTemplateSyntaxError;
         }
         d.reading_key = true;
         if (!IsSymbolAllowed(d.buffer[d.i])) {
             std::cerr << "Incorrect symbol " << d.buffer[d.i] 
-            << " in template" << "\n";
+            << " in template in " << d.line_number;
             return ExitCode::kNonExistingKeyInTemplate;
         }
         WriteNewToSchVector(d.key, d.buffer[d.i]);
@@ -530,6 +534,9 @@ ExitCode ReadTemplate(
 
     while ((data.scanned = file.readsome(data.buffer, kBufferSize))) {
         for (data.i = 0; data.i < data.scanned; ++data.i) {
+            if (data.buffer[data.i] == '\n') {
+                data.line_number++;
+            }
             bool to_continue = 0;
             ExitCode closing_scopes_code = CloseScopesTemplate(data, to_continue);
             if (closing_scopes_code != ExitCode::kSuccess) {
@@ -581,28 +588,31 @@ int main(int argc, char** argv){
         argc, argv, files
     );
     if (argument_process_code != ExitCode::kSuccess) {
+        std::cerr << "\nERROR during reading arguments" << std::endl;
         return static_cast<int>(argument_process_code);
     }
 
     ExitCode files_open_code = OpenFiles(files);
     if (files_open_code != ExitCode::kSuccess) {
         CloseFiles(files);
+        std::cerr << "\nERROR during opening files" << std::endl;
         return static_cast<int>(files_open_code);
     }
 
     KeyValue key_value;
     ExitCode process_data_code = ReadData(files.data, key_value);
     if (process_data_code != ExitCode::kSuccess) {
-        std::cerr << "ERROR during reading data file\n";
         CloseFiles(files);
+        std::cerr << " line\nERROR during reading data file" << std::endl;
         return static_cast<int>(process_data_code);
     }
 
-    ExitCode process_template_code = ReadTemplate(
+    ExitCode read_template_code = ReadTemplate(
         files.template_file, files.output, key_value);
-    if (process_template_code != ExitCode::kSuccess) {
+    if (read_template_code != ExitCode::kSuccess) {
         CloseFiles(files);
-        return static_cast<int>(process_template_code);
+        std::cerr << " line\nERROR during reading template file" << std::endl;
+        return static_cast<int>(read_template_code);
     }
 
     CloseFiles(files);
