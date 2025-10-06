@@ -46,7 +46,7 @@ struct Files {
 // write string to char (in ParseArguments)
 void GetSecondPartOfArgumentLine(char** s1, char* s2) {
     int i = 0;
-    for (; i < std::strlen(*s1) && (*s1)[i] != '='; ++i) {}
+    while (i < std::strlen(*s1) && (*s1)[i] != '=') i++;
 
     i ++;
     int j = 0;
