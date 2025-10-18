@@ -168,17 +168,51 @@ struct ProcessingData {
     SimpleCharVector value;
 };
 
+int FindDuplicatingKeys(ProcessingData& d) {
+    for (int i = 0; i <= d.key_value.key_num; ++i) {
+        if (std::strcmp(d.key_value.keys[i], d.key.line) == 0) {
+            return i;
+        }
+    }
+    d.key_value.key_num++;
+    return d.key_value.key_num;
+}
+
+void SaveKeyValue(ProcessingData& d) {
+    int key_index = FindDuplicatingKeys(d);
+
+    EquateCharArrays(d.key.line, d.key.length, d.key_value.keys[key_index]);
+    EquateCharArrays(d.value.line, d.value.length, 
+        d.key_value.values[key_index]);
+
+    ClearSchVector(d.key);
+    ClearSchVector(d.value);
+}
+
 ExitCode ProcessDataComments(ProcessingData& d, bool& to_continue) {
     if (d.buffer[d.i] == '\n') {
         d.line_number++;
     }
-
     if ((d.buffer[d.i] == '#' 
         || d.i < d.scanned - 1 && d.buffer[d.i] == '/' && d.buffer[d.i + 1] == '/'
         || d.i == 0 && d.buffer[d.i] == '/' && d.last_buffer_character == '/')
-        && d.key.length == 0 && d.value.length == 0 && !d.looking_for_eq) {
+        ) {
+            if (d.key.length && !d.value.length) {
+                std::cerr << "Comment started before ended data in " 
+                << d.line_number;
+                return ExitCode::kOtherError;
+            }
             d.comment = true;
             d.reading_key = false;
+            
+            if (d.reading_value) {
+                if (!d.key.length || !d.value.length) {
+                    std::cerr << "empty key or value in " << d.line_number;
+                    return ExitCode::kOtherError;
+                }
+                SaveKeyValue(d);
+                d.reading_value = false;
+            }
     }
     
     if (d.i == 0 && d.last_buffer_character == '/' && d.buffer[d.i] != '/') {
@@ -218,6 +252,11 @@ ExitCode ReadDataKey(ProcessingData& d) {
     }
 
     if (!IsSymbolAllowed(d.buffer[d.i])) {
+        if (d.buffer[d.i] == '\n') {
+            std::cerr << "Line finished before ended key in " 
+            << d.line_number;
+            return ExitCode::kOtherError;
+        }
         std::cerr << "Incorrect symbol " << d.buffer[d.i] 
         << " in " << d.line_number;
         return ExitCode::kOtherError;
@@ -245,15 +284,6 @@ ExitCode LookForEquals(ProcessingData& d, bool& to_continue) {
     return ExitCode::kSuccess;
 }
 
-int FindDuplicatingKeys(ProcessingData& d) {
-    for (int i = 0; i <= d.key_value.key_num; ++i) {
-        if (std::strcmp(d.key_value.keys[i], d.key.line) == 0) {
-            return i;
-        }
-    }
-    d.key_value.key_num++;
-    return d.key_value.key_num;
-}
 
 ExitCode ReadDataValue(ProcessingData& d) {
     if (d.buffer[d.i] == ' ' && d.value.length == 0) {
@@ -272,15 +302,12 @@ ExitCode ReadDataValue(ProcessingData& d) {
             }
             WriteNewToSchVector(d.value, d.buffer[d.i]);
         }
-
-        int key_index = FindDuplicatingKeys(d);
-
-        EquateCharArrays(d.key.line, d.key.length, d.key_value.keys[key_index]);
-        EquateCharArrays(d.value.line, d.value.length, 
-            d.key_value.values[key_index]);
-
-        ClearSchVector(d.key);
-        ClearSchVector(d.value);
+        if (!d.value.length) {
+            // case \n with empty value
+            std::cerr << "Empty value in " << d.line_number - 1;
+            return ExitCode::kOtherError;
+        }
+        SaveKeyValue(d);
 
         return ExitCode::kSuccess;
     }
@@ -334,7 +361,12 @@ ExitCode ReadData(std::ifstream& file, KeyValue& key_value) {
                 } 
             }
 
-           if (data.buffer[data.i] == '\n') {
+            if (data.buffer[data.i] == '\n') {
+                if (data.key.length || data.value.length) {
+                    std::cerr << "Not finished data: key or value not ended and"
+                    " new line started in " << data.line_number;
+                    return ExitCode::kOtherError;
+                }
                 data.reading_key = true;
             }
         }
@@ -618,3 +650,34 @@ int main(int argc, char** argv){
     CloseFiles(files);
     return static_cast<int>(ExitCode::kSuccess);
 }
+
+// #include <iostream>
+
+// void split_out(const char* str, const char* sep) {
+//     int sep_length = 0;
+//     for (const char* i = sep; i != '\0'; ++i) {
+//         sep_length++;
+//     }
+
+//     for (; *str != '\0'; ++str) {
+//         bool is_sep = true;
+//         const char* j = sep;
+//         for (const char* i = str; *i != '\0' && *j != '\0'; ++i, ++j) {
+//             if (*i != *j) {
+//                 is_sep = false;
+//                 break;
+//             }
+//         }
+//         if (is_sep && *j == '\0') {
+//             std::cout << '\n';
+//             str += sep_length - 1;
+//         } else {
+//             std::cout << *str;
+//         }
+        
+//     }
+// }
+
+// int main(int argc, char** argv) {
+//     split_out(",A,b,c,d,,,", ",");
+// }
